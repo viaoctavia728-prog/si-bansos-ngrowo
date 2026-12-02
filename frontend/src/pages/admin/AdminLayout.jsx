@@ -1,29 +1,33 @@
-import React, { useState, useEffect } from 'react';
+import React, { useEffect, useState } from 'react';
 import { NavLink, Outlet, useNavigate, useLocation, Link } from 'react-router-dom';
 import { adminAuthService } from '../../services/admin/adminAuth';
+import { adminService } from '../../services/admin/adminApi';
+import NotificationDrawer from '../../components/NotificationDrawer';
 import logoNgrowo from '../../images/logo ngrowo.png';
 
 export default function AdminLayout() {
   const navigate = useNavigate();
   const location = useLocation();
-  const [currentUser, setCurrentUser] = useState(() => adminAuthService.getCurrentUser());
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
-  const [globalSearch, setGlobalSearch] = useState('');
-
-  useEffect(() => {
-    const handleProfileUpdated = (event) => {
-      if (event?.detail) {
-        setCurrentUser(event.detail);
-      } else {
-        setCurrentUser(adminAuthService.getCurrentUser());
-      }
-    };
-    window.addEventListener('admin-profile-updated', handleProfileUpdated);
-    return () => window.removeEventListener('admin-profile-updated', handleProfileUpdated);
-  }, []);
+  const [pendingComplaintCount, setPendingComplaintCount] = useState(null);
+  const [pendingComplaintError, setPendingComplaintError] = useState(false);
+  const [notificationDrawerOpen, setNotificationDrawerOpen] = useState(false);
+  const [unreadNotificationCount, setUnreadNotificationCount] = useState(0);
+  const [notificationLoadError, setNotificationLoadError] = useState(false);
+  const adminUser = adminAuthService.getCurrentUser();
+  const adminInitials = (adminUser?.nama_lengkap || 'Admin')
+    .split(' ')
+    .filter(Boolean)
+    .slice(0, 2)
+    .map((part) => part[0])
+    .join('')
+    .toUpperCase();
 
   const handleLogout = () => {
     adminAuthService.logout();
+    // Tetap berada di alur portal petugas setelah logout admin.
+    // Akses PIN portal sudah diberikan sebelum login admin.
+    sessionStorage.setItem('staff_portal_access', 'granted');
     navigate('/admin/login', { replace: true });
   };
 
@@ -32,11 +36,83 @@ export default function AdminLayout() {
     { to: '/admin/warga', label: 'Kelola Warga', icon: 'groups', aliases: ['/admin/warga'] },
     { to: '/admin/penerima', label: 'Data Penerima', icon: 'folder_shared', aliases: ['/admin/penerima'] },
     { to: '/admin/pengaduan', label: 'Pengaduan', icon: 'assignment', aliases: ['/admin/pengaduan'] },
-    { to: '/admin/jadwal', label: 'Jadwal Bansos', icon: 'calendar_month', aliases: ['/admin/jadwal'] },
-    { to: '/admin/notifikasi', label: 'Broadcast Notifikasi', icon: 'notifications_active', aliases: ['/admin/notifikasi'] },
+    { to: '/admin/jadwal', label: 'Jadwal & Broadcast', icon: 'calendar_month', aliases: ['/admin/jadwal', '/admin/notifikasi'] },
+    { to: '/admin/wilayah', label: 'Kelola Wilayah', icon: 'map', aliases: ['/admin/wilayah'] },
     { to: '/admin/audit-logs', label: 'Audit Log', icon: 'history_edu', aliases: ['/admin/audit-logs', '/admin/audit-log'] },
-    { to: '/admin/profil', label: 'Profil Admin', icon: 'account_circle', aliases: ['/admin/profil'] },
+    { to: '/admin/pengaturan', label: 'Pengaturan Desa', icon: 'settings', aliases: ['/admin/pengaturan'] },
+    { to: '/admin/profil', label: 'Profil Admin', icon: 'manage_accounts', aliases: ['/admin/profil', '/admin/profile'] },
   ];
+
+  useEffect(() => {
+    let active = true;
+
+    const loadPendingComplaintCount = async () => {
+      try {
+        const reports = await adminService.getPengaduan();
+        if (!Array.isArray(reports)) {
+          throw new Error('Format data pengaduan dari server tidak valid.');
+        }
+        if (active) {
+          setPendingComplaintCount(reports.filter((report) => report.status_laporan === 'pending').length);
+          setPendingComplaintError(false);
+        }
+      } catch {
+        if (active) {
+          setPendingComplaintCount(null);
+          setPendingComplaintError(true);
+        }
+      }
+    };
+
+    loadPendingComplaintCount();
+    return () => {
+      active = false;
+    };
+  }, [location.pathname]);
+
+  useEffect(() => {
+    let active = true;
+    adminService.getNotifications()
+      .then((notifications) => {
+        if (!Array.isArray(notifications)) {
+          throw new Error('Format notifikasi dari server tidak valid.');
+        }
+        if (active) {
+          setUnreadNotificationCount(notifications.filter((item) => !item.is_read && !item.read_at).length);
+          setNotificationLoadError(false);
+        }
+      })
+      .catch(() => {
+        if (active) setNotificationLoadError(true);
+      });
+    return () => { active = false; };
+  }, []);
+
+  const renderComplaintBadge = () => {
+    if (pendingComplaintCount === null && !pendingComplaintError) return null;
+    if (!pendingComplaintError && pendingComplaintCount === 0) return null;
+
+    const label = pendingComplaintError
+      ? 'Jumlah pengaduan gagal dimuat'
+      : `${pendingComplaintCount} pengaduan perlu ditindaklanjuti`;
+    const value = pendingComplaintError
+      ? '!'
+      : pendingComplaintCount > 99
+        ? '99+'
+        : pendingComplaintCount;
+
+    return (
+      <span
+        title={label}
+        aria-label={label}
+        className={`inline-flex h-5 min-w-5 items-center justify-center rounded-full px-1.5 text-[10px] font-bold ${
+          pendingComplaintError ? 'bg-rose-500 text-white' : 'bg-amber-500 text-white'
+        }`}
+      >
+        {value}
+      </span>
+    );
+  };
 
   const isLinkActive = (item) => {
     return item.aliases.some((alias) => {
@@ -47,11 +123,8 @@ export default function AdminLayout() {
     });
   };
 
-  const adminName = currentUser?.nama_lengkap || 'Pak Bambang';
-  const adminRole = currentUser?.role === 'admin' ? 'Sekdes Ngrowo' : 'Perangkat Desa';
-
   return (
-    <div className="min-h-screen bg-[#f8fafc] text-slate-800 flex font-sans antialiased">
+    <div className="admin-surface h-screen overflow-hidden bg-[#f8fafc] text-slate-800 flex font-sans antialiased">
       {/* SIDEBAR DESKTOP */}
       <aside className="fixed inset-y-0 left-0 z-40 hidden w-64 flex-col border-r border-slate-200 bg-white lg:flex shadow-sm">
         {/* Brand / Logo */}
@@ -69,17 +142,6 @@ export default function AdminLayout() {
           </div>
         </div>
 
-        {/* Portal Resmi Badge */}
-        <div className="px-5 pt-4 pb-2">
-          <div className="flex items-center gap-2.5 rounded-xl bg-emerald-50/70 border border-emerald-100/80 px-3 py-2 text-emerald-900">
-            <span className="material-symbols-outlined text-[19px] text-emerald-700">verified</span>
-            <div className="leading-tight">
-              <span className="block text-[11px] font-bold text-emerald-950">Portal Resmi</span>
-              <span className="block text-[10px] text-emerald-700 font-medium">Pemerintah Desa</span>
-            </div>
-          </div>
-        </div>
-
         {/* Nav Items */}
         <nav aria-label="Navigasi admin" className="flex flex-col gap-1 px-3.5 py-4 flex-1 overflow-y-auto">
           {navLinks.map((item) => {
@@ -90,7 +152,7 @@ export default function AdminLayout() {
                 to={item.to}
                 className={`flex items-center gap-3 rounded-xl px-3.5 py-2 text-sm font-semibold transition-all ${
                   active
-                    ? 'bg-[#1b7340] text-white shadow-sm shadow-emerald-900/10'
+                    ? 'bg-[#166534] text-white shadow-sm shadow-emerald-900/10'
                     : 'text-slate-600 hover:bg-slate-50 hover:text-slate-900'
                 }`}
               >
@@ -98,6 +160,7 @@ export default function AdminLayout() {
                   {item.icon}
                 </span>
                 <span className="flex-1 truncate">{item.label}</span>
+                {item.to === '/admin/pengaduan' && renderComplaintBadge()}
               </NavLink>
             );
           })}
@@ -117,10 +180,10 @@ export default function AdminLayout() {
       </aside>
 
       {/* MAIN CONTAINER */}
-      <div className="flex-1 lg:pl-64 flex flex-col min-h-screen">
+      <div className="flex-1 lg:pl-64 flex flex-col h-screen min-h-0">
         {/* TOPBAR / HEADER */}
-        <header className="sticky top-0 z-30 flex h-20 items-center justify-between border-b border-slate-200 bg-white/95 px-4 sm:px-8 backdrop-blur shadow-xs">
-          {/* Mobile hamburger */}
+        <header className="sticky top-0 z-30 flex h-16 sm:h-20 items-center justify-between border-b border-slate-200 bg-white/95 px-4 sm:px-8 backdrop-blur shadow-xs">
+          {/* Mobile hamburger & logo */}
           <div className="flex items-center gap-3 lg:hidden">
             <button
               type="button"
@@ -131,50 +194,40 @@ export default function AdminLayout() {
               <span className="material-symbols-outlined">{mobileMenuOpen ? 'close' : 'menu'}</span>
             </button>
             <img src={logoNgrowo} alt="Logo" className="h-8 w-8 object-contain" />
+            <span className="text-xs font-bold text-slate-800">SI-BANSOS</span>
           </div>
 
-          {/* Search bar in header */}
-          <div className="flex-1 max-w-xl mx-2 sm:mx-0">
-            <div className="relative">
-              <span className="material-symbols-outlined absolute left-3.5 top-1/2 -translate-y-1/2 text-slate-400 text-[20px]">
-                search
-              </span>
-              <input
-                type="text"
-                value={globalSearch}
-                onChange={(e) => setGlobalSearch(e.target.value)}
-                placeholder="Cari NIK, Nama Warga, atau ID Bansos..."
-                className="h-11 w-full rounded-xl border border-slate-200 bg-slate-50/80 pl-10 pr-4 text-xs sm:text-sm text-slate-800 placeholder-slate-400 focus:bg-white focus:border-emerald-600 focus:outline-none focus:ring-2 focus:ring-emerald-100 transition-all"
-              />
-            </div>
+          {/* Desktop Left Breadcrumb / Info */}
+          <div className="hidden lg:flex items-center gap-2">
+            <span className="text-xs font-bold text-slate-400 uppercase tracking-wider">Panel Administrasi</span>
+            <span className="text-slate-300">•</span>
+            <span className="text-xs font-semibold text-emerald-800">Pemerintah Desa Ngrowo</span>
           </div>
 
-          {/* User profile & Notification right side */}
+          {/* Notification control */}
           <div className="flex items-center gap-3 sm:gap-4 shrink-0">
             {/* Notification bell */}
-            <Link
-              to="/admin/notifikasi"
-              className="relative flex h-10 w-10 items-center justify-center rounded-xl border border-slate-200/80 text-slate-600 hover:bg-slate-50 hover:text-emerald-800 transition-colors"
-              title="Kirim Notifikasi Real-time"
-              aria-label="Kirim Notifikasi"
+            <button
+              type="button"
+              onClick={() => setNotificationDrawerOpen(true)}
+              className="relative flex h-10 w-10 items-center justify-center rounded-xl border border-slate-200/80 text-slate-600 hover:bg-slate-50 hover:text-[#166534] transition-colors"
+              title="Pemberitahuan akun admin"
+              aria-label={`Pemberitahuan akun admin${unreadNotificationCount ? `, ${unreadNotificationCount} belum dibaca` : ''}`}
             >
               <span className="material-symbols-outlined text-[20px]">notifications</span>
-              <span className="absolute top-2 right-2.5 h-2 w-2 rounded-full bg-rose-500 ring-2 ring-white"></span>
-            </Link>
-
-            {/* Profile chip (Clickable to /admin/profil) */}
+              {(unreadNotificationCount > 0 || notificationLoadError) && (
+                <span className="absolute -right-1 -top-1 inline-flex h-4 min-w-4 items-center justify-center rounded-full bg-rose-500 px-1 text-[9px] font-bold text-white ring-2 ring-white">
+                  {notificationLoadError ? '!' : unreadNotificationCount > 99 ? '99+' : unreadNotificationCount}
+                </span>
+              )}
+            </button>
             <Link
               to="/admin/profil"
-              className="flex items-center gap-3 pl-2 sm:border-l sm:border-slate-200 hover:opacity-85 transition-opacity group cursor-pointer"
-              title="Buka Pengaturan Profil Admin"
+              className="flex h-10 w-10 items-center justify-center rounded-xl border border-slate-200/80 text-left hover:bg-slate-50 transition-colors"
+              title="Profil Admin"
+              aria-label="Buka Profil Admin"
             >
-              <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-emerald-800 text-white font-bold shadow-xs group-hover:ring-2 group-hover:ring-emerald-400 transition-all">
-                <span className="material-symbols-outlined text-[20px]">account_circle</span>
-              </div>
-              <div className="hidden sm:block text-left leading-tight">
-                <p className="text-xs font-bold text-slate-900 group-hover:text-emerald-700 transition-colors">{adminName}</p>
-                <p className="text-[11px] text-slate-500 font-medium">{adminRole}</p>
-              </div>
+              <span className="flex h-8 w-8 items-center justify-center rounded-full bg-emerald-800 text-xs font-extrabold text-white">{adminInitials}</span>
             </Link>
           </div>
         </header>
@@ -202,11 +255,12 @@ export default function AdminLayout() {
                       to={item.to}
                       onClick={() => setMobileMenuOpen(false)}
                       className={`flex items-center gap-3 rounded-xl px-3.5 py-2 text-sm font-semibold transition-all ${
-                        active ? 'bg-[#1b7340] text-white' : 'text-slate-600 hover:bg-slate-50'
+                        active ? 'bg-[#166534] text-white' : 'text-slate-600 hover:bg-slate-50'
                       }`}
                     >
                       <span className="material-symbols-outlined text-[20px]">{item.icon}</span>
-                      <span>{item.label}</span>
+                      <span className="flex-1 truncate">{item.label}</span>
+                      {item.to === '/admin/pengaduan' && renderComplaintBadge()}
                     </NavLink>
                   );
                 })}
@@ -225,10 +279,17 @@ export default function AdminLayout() {
         )}
 
         {/* OUTLET FOR SUBPAGES */}
-        <main className="flex-1 p-4 sm:p-6 lg:p-8 max-w-[1600px] w-full mx-auto">
-          <Outlet context={{ globalSearch }} />
+        <main className="portal-surface admin-workspace flex-1 min-h-0 overflow-y-auto p-4 sm:p-6 lg:p-8 max-w-[1600px] w-full mx-auto">
+          <Outlet />
         </main>
       </div>
+      <NotificationDrawer
+        open={notificationDrawerOpen}
+        onClose={() => setNotificationDrawerOpen(false)}
+        onUnreadCountChange={setUnreadNotificationCount}
+        service={adminService}
+        title="Pemberitahuan akun admin"
+      />
     </div>
   );
 }

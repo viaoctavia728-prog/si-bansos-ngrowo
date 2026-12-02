@@ -15,9 +15,19 @@ function persistCitizenSession(data) {
 }
 
 export const authService = {
+  async getAdminContact() {
+    const response = await citizenApiClient.get('/admin-contact');
+    return response.data;
+  },
+
   async login(nik, password) {
     const response = await citizenApiClient.post('/login', { nik, password });
     return persistCitizenSession(response.data);
+  },
+
+  async verifyStaffPortalPin(pin) {
+    const response = await citizenApiClient.post('/portal-access', { pin });
+    return response.data;
   },
 
   async register(userData) {
@@ -42,6 +52,7 @@ export const authService = {
   async getProfile() {
     const response = await citizenApiClient.get('/auth/me');
     localStorage.setItem('user', JSON.stringify(response.data));
+    window.dispatchEvent(new CustomEvent('user-profile-updated', { detail: response.data }));
     return response.data;
   },
 

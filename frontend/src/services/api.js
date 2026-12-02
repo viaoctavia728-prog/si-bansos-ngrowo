@@ -1,9 +1,19 @@
 import { citizenApiClient } from './apiClient';
 
 export const bansosService = {
+  async getDesilSaya() {
+    const response = await citizenApiClient.get('/auth/me');
+    return response.data.desil;
+  },
+
   async cekBansosByNik(nik) {
-    const response = await citizenApiClient.get(`/cek-bansos/${nik}`);
-    return response.data;
+    try {
+      const response = await citizenApiClient.get(`/cek-bansos/${nik}`);
+      return response.data;
+    } catch (err) {
+      const response = await citizenApiClient.get(`/bansos/cek/${nik}`);
+      return response.data;
+    }
   },
 
   async getPenerimaBansos(params = {}) {
@@ -38,7 +48,6 @@ export const pengaduanService = {
     });
     return response.data.bukti_foto;
   },
-
   async buatPengaduan(data) {
     const response = await citizenApiClient.post('/pengaduan', data);
     return response.data;
@@ -62,12 +71,20 @@ export const jadwalService = {
   },
 };
 
+export const wilayahService = {
+  async getWilayah() {
+    const response = await citizenApiClient.get('/wilayah');
+    return response.data;
+  },
+};
+
 export const notificationService = {
   async getNotifications() {
     try {
       const response = await citizenApiClient.get('/notifications');
       return response.data;
-    } catch {
+    } catch (error) {
+      if (error.status !== 404 && error.status !== 405) throw error;
       const fallback = await citizenApiClient.get('/api/notifications');
       return fallback.data;
     }
@@ -77,8 +94,53 @@ export const notificationService = {
     try {
       const response = await citizenApiClient.patch(`/notifications/${idNotification}/read`);
       return response.data;
-    } catch {
+    } catch (error) {
+      if (error.status !== 404 && error.status !== 405) throw error;
       const fallback = await citizenApiClient.post(`/notifications/${idNotification}/read`);
+      return fallback.data;
+    }
+  },
+
+  async markAllAsRead() {
+    try {
+      const response = await citizenApiClient.patch('/notifications/read-all');
+      return response.data;
+    } catch (error) {
+      if (error.status !== 404 && error.status !== 405) throw error;
+      const fallback = await citizenApiClient.post('/api/notifications/read-all');
+      return fallback.data;
+    }
+  },
+
+  async dismissNotification(idNotification) {
+    try {
+      const response = await citizenApiClient.delete(`/notifications/${idNotification}/dismiss`);
+      return response.data;
+    } catch (error) {
+      if (error.status !== 404 && error.status !== 405) throw error;
+      const fallback = await citizenApiClient.delete(`/api/notifications/${idNotification}/dismiss`);
+      return fallback.data;
+    }
+  },
+
+  async dismissReadNotifications() {
+    try {
+      const response = await citizenApiClient.delete('/notifications/dismiss-read');
+      return response.data;
+    } catch (error) {
+      if (error.status !== 404 && error.status !== 405) throw error;
+      const fallback = await citizenApiClient.delete('/api/notifications/dismiss-read');
+      return fallback.data;
+    }
+  },
+
+  async dismissAllNotifications() {
+    try {
+      const response = await citizenApiClient.delete('/notifications/dismiss-all');
+      return response.data;
+    } catch (error) {
+      if (error.status !== 404 && error.status !== 405) throw error;
+      const fallback = await citizenApiClient.delete('/api/notifications/dismiss-all');
       return fallback.data;
     }
   },

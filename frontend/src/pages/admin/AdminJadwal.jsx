@@ -1,11 +1,54 @@
 import React, { useState, useEffect, useMemo } from 'react';
-import { Link, useNavigate } from 'react-router-dom';
+import { createPortal } from 'react-dom';
+import { Link } from 'react-router-dom';
 import { adminService } from '../../services/admin/adminApi';
+import AdminNotification from './AdminNotification';
 
 const WEEK_DAYS = ['Sen', 'Sel', 'Rab', 'Kam', 'Jum', 'Sab', 'Min'];
+const MONTH_NAMES = [
+  'januari', 'februari', 'maret', 'april', 'mei', 'juni',
+  'juli', 'agustus', 'september', 'oktober', 'november', 'desember',
+];
+
+function buildIsoDate(value, fallback = new Date()) {
+  const text = String(value || '').toLowerCase();
+  const dayMatch = text.match(/(\d{1,2})/);
+  if (!dayMatch) return '';
+  const day = parseInt(dayMatch[1], 10);
+  if (day < 1 || day > 31) return '';
+  const monthIndex = MONTH_NAMES.findIndex((name) => text.includes(name));
+  const yearMatch = text.match(/\b(20\d{2})\b/);
+  const year = yearMatch ? parseInt(yearMatch[1], 10) : fallback.getFullYear();
+  const month = monthIndex >= 0 ? monthIndex : fallback.getMonth();
+  const iso = new Date(year, month, day);
+  if (iso.getMonth() !== month) return '';
+  return `${year}-${String(month + 1).padStart(2, '0')}-${String(day).padStart(2, '0')}`;
+}
+
+function resolveScheduleDate(item, fallback = new Date()) {
+  if (item?.iso_date) {
+    const iso = new Date(item.iso_date);
+    if (!Number.isNaN(iso.getTime())) return iso;
+  }
+  const iso = buildIsoDate(item?.tanggal, fallback);
+  if (!iso) return null;
+  const parsed = new Date(iso);
+  return Number.isNaN(parsed.getTime()) ? null : parsed;
+}
+
+function formatIsoDate(value) {
+  if (!value) return '';
+  const date = new Date(`${value}T00:00:00`);
+  return Number.isNaN(date.getTime())
+    ? ''
+    : date.toLocaleDateString('id-ID', { day: 'numeric', month: 'long', year: 'numeric' });
+}
+
+function localIsoDate(date) {
+  return `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}-${String(date.getDate()).padStart(2, '0')}`;
+}
 
 export default function AdminJadwal() {
-  const navigate = useNavigate();
   const [schedules, setSchedules] = useState([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
@@ -19,14 +62,16 @@ export default function AdminJadwal() {
   // Modal State for adding new schedule
   const [isAddModalOpen, setIsAddModalOpen] = useState(false);
   const [isSaving, setIsSaving] = useState(false);
+  const [editingSchedule, setEditingSchedule] = useState(null);
   const [newSchedule, setNewSchedule] = useState({
     program: '',
     tanggal: '',
+    iso_date: '',
     jam: '08:30 - 12:00 WIB',
     lokasi: 'Pendopo Balai Desa Ngrowo',
-    dusun: 'Semua Dusun Kelurahan Ngrowo',
     persyaratan: 'KTP Asli Penerima, Kartu Keluarga (KK), Undangan RT',
     status: 'Dijadwalkan',
+    notifyResidents: false,
   });
 
   const loadSchedules = async () => {
@@ -55,40 +100,26 @@ export default function AdminJadwal() {
   const daysInMonth = new Date(year, month + 1, 0).getDate();
   const calendarCells = [...Array(firstWeekday).fill(null), ...Array.from({ length: daysInMonth }, (_, i) => i + 1)];
 
-  // Check which days in current month have events
+  // Check which days in the displayed month have events (only that month/year counts)
   const scheduledDaysMap = useMemo(() => {
     const map = {};
     schedules.forEach((item) => {
-      if (item.iso_date) {
-        const d = new Date(item.iso_date);
-        if (d.getFullYear() === year && d.getMonth() === month) {
-          map[d.getDate()] = item;
-        }
-      } else if (item.tanggal) {
-        const parts = item.tanggal.split(' ');
-        const dayNum = parseInt(parts[0], 10);
-        if (!isNaN(dayNum) && dayNum >= 1 && dayNum <= 31) {
-          map[dayNum] = item;
-        }
+      const d = resolveScheduleDate(item, new Date(year, month, 1));
+      if (!d) return;
+      if (d.getFullYear() === year && d.getMonth() === month) {
+        // Prefer the earliest schedule of the day, keep it stable
+        if (!map[d.getDate()]) map[d.getDate()] = item;
       }
     });
     return map;
   }, [schedules, year, month]);
 
-  // Filtered schedules based on day selection
+  // Filtered schedules based on the selected day within the displayed month
   const displayedSchedules = useMemo(() => {
     if (!selectedDay) return schedules;
     return schedules.filter((item) => {
-      if (item.iso_date) {
-        const d = new Date(item.iso_date);
-        return d.getFullYear() === year && d.getMonth() === month && d.getDate() === selectedDay;
-      }
-      if (item.tanggal) {
-        const parts = item.tanggal.split(' ');
-        const dayNum = parseInt(parts[0], 10);
-        return dayNum === selectedDay;
-      }
-      return false;
+      const d = resolveScheduleDate(item, new Date(year, month, 1));
+      return Boolean(d) && d.getFullYear() === year && d.getMonth() === month && d.getDate() === selectedDay;
     });
   }, [schedules, selectedDay, year, month]);
 
@@ -114,33 +145,81 @@ export default function AdminJadwal() {
     }
   }, [feedback]);
 
-  const handleCreateSchedule = async (e) => {
+  const openNewSchedule = () => {
+    setEditingSchedule(null);
+    setNewSchedule({
+      program: '',
+      tanggal: formatIsoDate(localIsoDate(today)),
+      iso_date: localIsoDate(today),
+      jam: '08:30 - 12:00 WIB',
+      lokasi: 'Pendopo Balai Desa Ngrowo',
+      persyaratan: 'KTP Asli Penerima, Kartu Keluarga (KK), Undangan RT',
+      status: 'Dijadwalkan',
+      notifyResidents: false,
+    });
+    setIsAddModalOpen(true);
+  };
+
+  const openEditSchedule = (item) => {
+    setEditingSchedule(item);
+    setNewSchedule({
+      program: item.program || '',
+      tanggal: item.tanggal || formatIsoDate(item.iso_date),
+      iso_date: item.iso_date || buildIsoDate(item.tanggal),
+      jam: item.jam || '',
+      lokasi: item.lokasi || '',
+      persyaratan: Array.isArray(item.persyaratan) ? item.persyaratan.join(', ') : item.persyaratan || '',
+      status: item.status || 'Dijadwalkan',
+      notifyResidents: false,
+    });
+    setIsAddModalOpen(true);
+  };
+
+  const handleSaveSchedule = async (e) => {
     e.preventDefault();
     try {
       setIsSaving(true);
       setFeedback(null);
+      const { notifyResidents, ...scheduleFields } = newSchedule;
       const reqPayload = {
-        ...newSchedule,
+        ...scheduleFields,
+        tanggal: formatIsoDate(newSchedule.iso_date),
         persyaratan: typeof newSchedule.persyaratan === 'string'
           ? newSchedule.persyaratan.split(',').map((p) => p.trim()).filter(Boolean)
           : newSchedule.persyaratan,
       };
-      await adminService.createJadwal(reqPayload);
-      setFeedback({ type: 'success', message: `Jadwal '${newSchedule.program}' berhasil dibuat dan disimpan!` });
+      if (editingSchedule) {
+        await adminService.updateJadwal(editingSchedule.id, reqPayload);
+        setFeedback({ type: 'success', message: `Jadwal '${newSchedule.program}' berhasil diperbarui.` });
+      } else {
+        await adminService.createJadwal(reqPayload);
+        if (notifyResidents) {
+          const requirements = reqPayload.persyaratan.length
+            ? ` Persyaratan: ${reqPayload.persyaratan.join(', ')}.`
+            : '';
+          try {
+            const result = await adminService.sendNotification({
+              title: `Jadwal Penyaluran: ${newSchedule.program}`.slice(0, 120),
+              body: `Penyaluran ${newSchedule.program} dijadwalkan pada ${reqPayload.tanggal} pukul ${newSchedule.jam}, bertempat di ${newSchedule.lokasi}.${requirements}`.slice(0, 500),
+            });
+            const sent = typeof result?.sent === 'number' ? ` (${result.sent} penerima)` : '';
+            setFeedback({ type: 'success', message: `Jadwal tersimpan dan notifikasi berhasil dikirim${sent}.` });
+          } catch (notificationError) {
+            setFeedback({
+              type: 'warning',
+              message: `Jadwal tersimpan, tetapi notifikasi gagal dikirim: ${notificationError.message || 'Terjadi kesalahan.'}`,
+            });
+          }
+        } else {
+          setFeedback({ type: 'success', message: `Jadwal '${newSchedule.program}' berhasil disimpan.` });
+        }
+      }
       setIsAddModalOpen(false);
-      setNewSchedule({
-        program: '',
-        tanggal: '',
-        jam: '08:30 - 12:00 WIB',
-        lokasi: 'Pendopo Balai Desa Ngrowo',
-        dusun: 'Semua Dusun Kelurahan Ngrowo',
-        persyaratan: 'KTP Asli Penerima, Kartu Keluarga (KK), Undangan RT',
-        status: 'Dijadwalkan',
-      });
+      setEditingSchedule(null);
       await loadSchedules();
     } catch (err) {
-      const msg = err.status === 404 || err.message?.toLowerCase().includes('not found')
-        ? `Endpoint penambahan jadwal tidak ditemukan di server (404 Not Found). Pastikan backend aktif.`
+      const msg = err.status === 404
+        ? 'Layanan penambahan jadwal tidak ditemukan di server. Pastikan backend berjalan dan sudah diperbarui.'
         : (err.message || 'Gagal menyimpan jadwal baru.');
       setFeedback({ type: 'error', message: msg });
     } finally {
@@ -148,17 +227,20 @@ export default function AdminJadwal() {
     }
   };
 
-  const handleBroadcastSchedule = (item) => {
-    navigate('/admin/notifikasi', {
-      state: {
-        prefillTitle: `Jadwal Penyaluran: ${item.program}`,
-        prefillBody: `Penyaluran ${item.program} dijadwalkan pada ${item.tanggal} pukul ${item.jam} bertempat di ${item.lokasi}. Harap membawa persyaratan dokumen asli.`,
-      },
-    });
+  const handleArchiveSchedule = async (item) => {
+    if (!window.confirm(`Arsipkan jadwal '${item.program}'? Riwayat tidak akan dihapus.`)) return;
+    try {
+      setFeedback(null);
+      await adminService.archiveJadwal(item.id);
+      setFeedback({ type: 'success', message: `Jadwal '${item.program}' berhasil diarsipkan.` });
+      await loadSchedules();
+    } catch (err) {
+      setFeedback({ type: 'error', message: err.message || 'Jadwal gagal diarsipkan.' });
+    }
   };
 
   return (
-    <div className="space-y-6">
+    <div className="space-y-6 motion-reveal">
       {/* 1. BREADCRUMB */}
       <nav aria-label="Breadcrumb" className="flex items-center gap-2 text-xs font-semibold text-slate-500">
         <Link to="/admin/dashboard" className="flex items-center gap-1 hover:text-slate-800 transition-colors">
@@ -167,37 +249,21 @@ export default function AdminJadwal() {
         <span>/</span>
         <span className="text-slate-600">Admin Desa</span>
         <span>/</span>
-        <span className="text-emerald-700 font-bold">Manajemen Jadwal Penyaluran</span>
+        <span className="text-[#166534] font-bold">Manajemen Jadwal Penyaluran</span>
       </nav>
 
       {/* 2. HEADER & ACTION BUTTONS */}
       <div className="flex flex-col md:flex-row md:items-center md:justify-between gap-4">
         <div>
           <h2 className="text-xl sm:text-2xl font-black text-slate-900 tracking-tight">
-            Manajemen Jadwal Penyaluran Bansos
+            Manajemen Jadwal &amp; Broadcast Bansos
           </h2>
-          <p className="text-xs sm:text-sm text-slate-500 mt-1 max-w-3xl leading-relaxed">
-            Kelola agenda pembagian bantuan sosial secara dinamis berbasis tanggal berjalan dan informasikan langsung kepada warga Desa Ngrowo.
-          </p>
         </div>
         <div className="flex items-center gap-2.5 self-start md:self-auto">
-          <Link
-            to="/admin/notifikasi"
-            className="inline-flex items-center gap-2 rounded-xl border border-emerald-200 bg-emerald-50 px-4 py-2.5 text-xs sm:text-sm font-bold text-emerald-800 hover:bg-emerald-100 transition-colors shadow-xs"
-          >
-            <span className="material-symbols-outlined text-[18px]">notifications_active</span>
-            Siarkan ke Warga
-          </Link>
           <button
             type="button"
-            onClick={() => {
-              setNewSchedule((prev) => ({
-                ...prev,
-                tanggal: prev.tanggal || `${today.getDate()} ${monthName}`,
-              }));
-              setIsAddModalOpen(true);
-            }}
-            className="inline-flex items-center gap-2 rounded-xl bg-[#1b7340] hover:bg-emerald-800 px-4 py-2.5 text-xs sm:text-sm font-bold text-white transition-colors shadow-xs"
+            onClick={openNewSchedule}
+            className="gov-btn-primary"
           >
             <span className="material-symbols-outlined text-[18px]">add_circle</span>
             Tambah Jadwal
@@ -208,12 +274,16 @@ export default function AdminJadwal() {
       {feedback && (
         <div
           className={`p-4 rounded-xl text-sm font-semibold flex items-center justify-between gap-3 shadow-xs transition-all ${
-            feedback.type === 'success' ? 'bg-emerald-50 text-emerald-800 border border-emerald-200' : 'bg-rose-50 text-rose-800 border border-rose-200'
+            feedback.type === 'success'
+              ? 'bg-emerald-50 text-[#166534] border border-emerald-200'
+              : feedback.type === 'warning'
+              ? 'bg-amber-50 text-amber-800 border border-amber-200'
+              : 'bg-rose-50 text-rose-800 border border-rose-200'
           }`}
         >
           <div className="flex items-center gap-3">
             <span className="material-symbols-outlined text-[20px]">
-              {feedback.type === 'success' ? 'check_circle' : 'error'}
+              {feedback.type === 'success' ? 'check_circle' : feedback.type === 'warning' ? 'warning' : 'error'}
             </span>
             <span>{feedback.message}</span>
           </div>
@@ -238,18 +308,18 @@ export default function AdminJadwal() {
       {/* 3. CALENDAR + SCHEDULE LIST (2 COLUMNS) */}
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
         {/* Dynamic Calendar Widget (5 cols) */}
-        <div className="lg:col-span-5 bg-white rounded-2xl border border-slate-200 p-5 shadow-xs flex flex-col justify-between">
+        <div className="motion-card lg:col-span-5 bg-white rounded-2xl border border-slate-200 p-5 shadow-xs flex flex-col justify-between">
           <div>
             <div className="flex items-center justify-between pb-3 border-b border-slate-100">
               <div className="flex items-center gap-2">
-                <span className="material-symbols-outlined text-[20px] text-emerald-700">calendar_month</span>
+                <span className="material-symbols-outlined text-[20px] text-[#166534]">calendar_month</span>
                 <h3 className="text-sm font-extrabold text-slate-900 capitalize">{monthName}</h3>
               </div>
               <div className="flex items-center gap-1">
                 <button
                   type="button"
                   onClick={handleCurrentMonth}
-                  className="px-2 py-1 text-[10px] font-bold text-emerald-700 bg-emerald-50 hover:bg-emerald-100 rounded-lg transition-colors mr-1"
+                  className="px-2 py-1 text-[10px] font-bold text-[#166534] bg-emerald-50 hover:bg-emerald-100 rounded-lg transition-colors mr-1"
                   title="Kembali ke bulan ini"
                 >
                   Hari Ini
@@ -301,9 +371,9 @@ export default function AdminJadwal() {
                     onClick={() => setSelectedDay(selectedDay === day ? null : day)}
                     className={`relative h-10 rounded-xl flex flex-col items-center justify-center font-bold transition-all ${
                       isSelected
-                        ? 'bg-[#1b7340] text-white shadow-xs'
+                        ? 'bg-[#166534] text-white shadow-xs'
                         : isToday
-                        ? 'border-2 border-emerald-600 text-emerald-800 bg-emerald-50/50'
+                        ? 'border-2 border-emerald-600 text-[#166534] bg-emerald-50/50'
                         : hasEvent
                         ? 'bg-emerald-50/70 text-emerald-900 hover:bg-emerald-100'
                         : 'hover:bg-slate-100 text-slate-700'
@@ -337,7 +407,7 @@ export default function AdminJadwal() {
         </div>
 
         {/* Schedule List (7 cols) */}
-        <div className="lg:col-span-7 bg-white rounded-2xl border border-slate-200 p-5 shadow-xs flex flex-col justify-between">
+        <div className="motion-card lg:col-span-7 bg-white rounded-2xl border border-slate-200 p-5 shadow-xs flex flex-col justify-between">
           <div>
             <div className="flex items-center justify-between pb-3 border-b border-slate-100">
               <div>
@@ -351,7 +421,7 @@ export default function AdminJadwal() {
                     <button
                       type="button"
                       onClick={() => setSelectedDay(null)}
-                      className="text-[10px] font-bold text-emerald-700 hover:text-emerald-900 bg-emerald-50 px-2 py-0.5 rounded-lg transition-colors"
+                      className="text-[10px] font-bold text-[#166534] hover:text-emerald-900 bg-emerald-50 px-2 py-0.5 rounded-lg transition-colors"
                     >
                       Lihat Semua
                     </button>
@@ -397,7 +467,7 @@ export default function AdminJadwal() {
                     <button
                       type="button"
                       onClick={() => setSelectedDay(null)}
-                      className="text-emerald-700 font-bold underline"
+                      className="text-[#166534] font-bold underline"
                     >
                       Klik di sini untuk melihat semua jadwal
                     </button>
@@ -409,40 +479,35 @@ export default function AdminJadwal() {
             ) : (
               <div className="divide-y divide-slate-100 mt-2 space-y-2">
                 {displayedSchedules.map((item, index) => (
-                  <div key={item.id || index} className="pt-3 pb-3 flex flex-col gap-2.5">
+                  <div key={item.id || index} className="motion-row pt-3 pb-3 flex flex-col gap-2.5" style={{ '--stagger-index': Math.min(index, 8) }}>
                     <div className="flex items-start justify-between gap-3">
                       <div>
                         <div className="flex items-center gap-2">
                           <h4 className="text-sm font-extrabold text-slate-900">{item.program}</h4>
-                          <span className="inline-flex items-center px-2 py-0.5 rounded-full text-[10px] font-bold bg-emerald-50 text-emerald-800 border border-emerald-200">
+                          <span className="inline-flex items-center px-2 py-0.5 rounded-full text-[10px] font-bold bg-emerald-50 text-[#166534] border border-emerald-200">
                             {item.status || 'Dijadwalkan'}
                           </span>
                         </div>
-                        <p className="text-xs font-semibold text-emerald-700 flex items-center gap-1 mt-1">
+                        <p className="text-xs font-semibold text-[#166534] flex items-center gap-1 mt-1">
                           <span className="material-symbols-outlined text-[15px]">event</span>
                           {item.tanggal} · {item.jam}
                         </p>
                       </div>
 
-                      <button
-                        type="button"
-                        onClick={() => handleBroadcastSchedule(item)}
-                        className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-blue-50 hover:bg-blue-100 text-blue-700 text-xs font-bold transition-colors shrink-0 shadow-2xs"
-                        title="Kirim notifikasi real-time jadwal ini ke warga"
-                      >
-                        <span className="material-symbols-outlined text-[15px]">send</span>
-                        Broadcast
-                      </button>
+                      <div className="flex flex-wrap justify-end gap-1.5">
+                        <button type="button" onClick={() => openEditSchedule(item)} className="inline-flex items-center gap-1 rounded-xl border border-slate-200 bg-white px-2.5 py-1.5 text-[11px] font-bold text-slate-700 hover:bg-slate-50" title="Edit jadwal">
+                          <span className="material-symbols-outlined text-[15px]">edit</span>Edit
+                        </button>
+                        <button type="button" onClick={() => handleArchiveSchedule(item)} className="inline-flex items-center gap-1 rounded-xl border border-rose-200 bg-white px-2.5 py-1.5 text-[11px] font-bold text-rose-700 hover:bg-rose-50" title="Arsipkan jadwal">
+                          <span className="material-symbols-outlined text-[15px]">archive</span>Arsip
+                        </button>
+                      </div>
                     </div>
 
                     <div className="bg-slate-50/80 rounded-xl p-3 border border-slate-100 text-xs text-slate-600 space-y-1">
                       <p className="flex items-center gap-1.5">
                         <span className="material-symbols-outlined text-[15px] text-slate-400">location_on</span>
                         <strong>Lokasi:</strong> {item.lokasi}
-                      </p>
-                      <p className="flex items-center gap-1.5">
-                        <span className="material-symbols-outlined text-[15px] text-slate-400">apartment</span>
-                        <strong>Wilayah:</strong> {item.dusun || 'Seluruh Dusun Ngrowo'}
                       </p>
                       {item.persyaratan && (
                         <p className="flex items-start gap-1.5 pt-0.5">
@@ -463,21 +528,23 @@ export default function AdminJadwal() {
       </div>
 
       {/* 4. MODAL ADD NEW SCHEDULE */}
-      {isAddModalOpen && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 p-4 backdrop-blur-xs animate-in fade-in">
-          <div className="w-full max-w-lg bg-white rounded-2xl shadow-2xl border border-slate-200 overflow-hidden flex flex-col max-h-[90vh]">
+      {isAddModalOpen && createPortal(
+        <div className="modal-backdrop" onMouseDown={(event) => { if (event.target === event.currentTarget) { setIsAddModalOpen(false); setEditingSchedule(null); } }}>
+          <div role="dialog" aria-modal="true" aria-labelledby="schedule-form-title" className="modal-panel motion-modal max-w-xl">
             <div className="flex items-center justify-between px-6 py-4 border-b border-slate-100 bg-slate-50/60">
-              <h3 className="text-base font-extrabold text-slate-900">Buat Jadwal Penyaluran Baru</h3>
+              <h3 id="schedule-form-title" className="text-base font-extrabold text-slate-900">{editingSchedule ? 'Perbarui Jadwal Penyaluran' : 'Buat Jadwal Penyaluran Baru'}</h3>
               <button
                 type="button"
-                onClick={() => setIsAddModalOpen(false)}
+                onClick={() => { setIsAddModalOpen(false); setEditingSchedule(null); }}
                 className="h-8 w-8 rounded-lg text-slate-400 hover:text-slate-700 hover:bg-slate-100 flex items-center justify-center"
+                aria-label="Tutup formulir jadwal"
               >
                 <span className="material-symbols-outlined">close</span>
               </button>
             </div>
 
-            <form onSubmit={handleCreateSchedule} className="p-6 overflow-y-auto space-y-4 text-xs">
+            <form onSubmit={handleSaveSchedule} className="space-y-4 text-xs">
+              <div className="space-y-4">
               <div>
                 <label className="block text-xs font-bold text-slate-700 mb-1">Nama Program Bantuan</label>
                 <input
@@ -495,10 +562,9 @@ export default function AdminJadwal() {
                   <label className="block text-xs font-bold text-slate-700 mb-1">Tanggal Pelaksanaan</label>
                   <input
                     required
-                    type="text"
-                    value={newSchedule.tanggal}
-                    onChange={(e) => setNewSchedule({ ...newSchedule, tanggal: e.target.value })}
-                    placeholder={`Contoh: 28 ${monthName}`}
+                    type="date"
+                    value={newSchedule.iso_date}
+                    onChange={(e) => setNewSchedule({ ...newSchedule, iso_date: e.target.value, tanggal: formatIsoDate(e.target.value) })}
                     className="h-10 w-full rounded-xl border border-slate-300 px-3 text-xs focus:border-emerald-600 focus:outline-none"
                   />
                 </div>
@@ -528,18 +594,6 @@ export default function AdminJadwal() {
               </div>
 
               <div>
-                <label className="block text-xs font-bold text-slate-700 mb-1">Sasaran Wilayah / Dusun</label>
-                <input
-                  required
-                  type="text"
-                  value={newSchedule.dusun}
-                  onChange={(e) => setNewSchedule({ ...newSchedule, dusun: e.target.value })}
-                  placeholder="Contoh: Dusun Krajan (RT 01, 02) & Ngrowo Timur"
-                  className="h-10 w-full rounded-xl border border-slate-300 px-3 text-xs focus:border-emerald-600 focus:outline-none"
-                />
-              </div>
-
-              <div>
                 <label className="block text-xs font-bold text-slate-700 mb-1">Persyaratan Dokumen (pisahkan dengan koma)</label>
                 <textarea
                   rows={2}
@@ -550,10 +604,23 @@ export default function AdminJadwal() {
                 />
               </div>
 
-              <div className="pt-3 border-t border-slate-100 flex items-center justify-end gap-3">
+              {!editingSchedule && (
+                <label className="flex items-start gap-2 rounded-xl border border-emerald-100 bg-emerald-50/60 p-3 text-xs text-slate-700">
+                  <input
+                    type="checkbox"
+                    checked={newSchedule.notifyResidents}
+                    onChange={(event) => setNewSchedule({ ...newSchedule, notifyResidents: event.target.checked })}
+                    className="mt-0.5 h-4 w-4 accent-emerald-800"
+                  />
+                  <span>Kirim notifikasi ke semua warga setelah jadwal tersimpan</span>
+                </label>
+              )}
+
+              </div>
+              <div className="flex items-center justify-end gap-3 border-t border-slate-100 pt-4">
                 <button
                   type="button"
-                  onClick={() => setIsAddModalOpen(false)}
+                  onClick={() => { setIsAddModalOpen(false); setEditingSchedule(null); }}
                   className="px-4 py-2 rounded-xl border border-slate-200 text-xs font-bold text-slate-600 hover:bg-slate-100"
                 >
                   Batal
@@ -561,18 +628,23 @@ export default function AdminJadwal() {
                 <button
                   type="submit"
                   disabled={isSaving}
-                  className="inline-flex items-center gap-2 px-5 py-2 rounded-xl bg-[#1b7340] hover:bg-emerald-800 text-white text-xs font-bold shadow-xs disabled:opacity-50"
+                  className="inline-flex items-center gap-2 px-5 py-2 rounded-xl bg-[#166534] hover:bg-[#166534] text-white text-xs font-bold shadow-xs disabled:opacity-50"
                 >
                   <span className={`material-symbols-outlined text-[17px] ${isSaving ? 'animate-spin' : ''}`}>
                     {isSaving ? 'progress_activity' : 'save'}
                   </span>
-                  {isSaving ? 'Menyimpan...' : 'Simpan Jadwal'}
+                  {isSaving ? 'Menyimpan...' : editingSchedule ? 'Simpan Perubahan' : 'Simpan Jadwal'}
                 </button>
               </div>
             </form>
           </div>
-        </div>
+        </div>,
+        document.body
       )}
+
+      <section id="broadcast" className="border-t border-slate-200 pt-6">
+        <AdminNotification />
+      </section>
     </div>
   );
 }

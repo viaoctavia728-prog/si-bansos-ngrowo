@@ -4,16 +4,20 @@ import { Routes, Route, Navigate } from 'react-router-dom';
 import Login from './pages/warga/Login';
 import Register from './pages/warga/Register';
 import LupaPin from './pages/warga/LupaPin';
-import Dashboard from './pages/warga/Dashboard';
-import CekBansos from './pages/warga/CekBansos';
-import Pengaduan from './pages/warga/Pengaduan';
-import DetailLaporan from './pages/warga/DetailLaporan';
-import Jadwal from './pages/warga/Jadwal';
-import Info from './pages/warga/Info';
-import Profil from './pages/warga/Profil';
+import AccessibilityControls from './components/AccessibilityControls';
+import { PublicSiteSettingsProvider } from './components/PublicSiteSettingsContext';
 
-// Halaman & Portal Admin (Modular)
-import AdminPortal from './pages/admin/AdminPortal';
+import { WargaLayoutProvider } from './components/WargaLayoutContext';
+
+// Portal admin dimuat saat dibuka agar bundle awal portal warga tetap ringan.
+const AdminPortal = React.lazy(() => import('./pages/admin/AdminPortal'));
+const Dashboard = React.lazy(() => import('./pages/warga/Dashboard'));
+const CekBansos = React.lazy(() => import('./pages/warga/CekBansos'));
+const Pengaduan = React.lazy(() => import('./pages/warga/Pengaduan'));
+const DetailLaporan = React.lazy(() => import('./pages/warga/DetailLaporan'));
+const Jadwal = React.lazy(() => import('./pages/warga/Jadwal'));
+const Info = React.lazy(() => import('./pages/warga/Info'));
+const Profil = React.lazy(() => import('./pages/warga/Profil'));
 
 function getCitizenUser() {
   try {
@@ -33,7 +37,8 @@ function isCitizenAuthenticated() {
 }
 
 function ProtectedRoute({ children }) {
-  return isCitizenAuthenticated() ? children : <Navigate to="/login" replace />;
+  if (!isCitizenAuthenticated()) return <Navigate to="/login" replace />;
+  return <WargaLayoutProvider>{children}</WargaLayoutProvider>;
 }
 
 function PublicRoute({ children }) {
@@ -42,22 +47,36 @@ function PublicRoute({ children }) {
 
 function App() {
   return (
-    <Routes>
-      <Route path="/" element={<PublicRoute><Login /></PublicRoute>} />
-      <Route path="/login" element={<PublicRoute><Login /></PublicRoute>} />
-      <Route path="/register" element={<PublicRoute><Register /></PublicRoute>} />
-      <Route path="/lupa-pin" element={<PublicRoute><LupaPin /></PublicRoute>} />
-      <Route path="/admin/*" element={<AdminPortal />} />
-      <Route path="/dashboard" element={<ProtectedRoute><Dashboard /></ProtectedRoute>} />
-      <Route path="/profil" element={<ProtectedRoute><Profil /></ProtectedRoute>} />
-      <Route path="/cek-bansos" element={<ProtectedRoute><CekBansos /></ProtectedRoute>} />
-      <Route path="/pengaduan" element={<ProtectedRoute><Pengaduan /></ProtectedRoute>} />
-      <Route path="/detail-laporan" element={<ProtectedRoute><DetailLaporan /></ProtectedRoute>} />
-      <Route path="/tracking" element={<ProtectedRoute><DetailLaporan /></ProtectedRoute>} />
-      <Route path="/jadwal" element={<ProtectedRoute><Jadwal /></ProtectedRoute>} />
-      <Route path="/info" element={<ProtectedRoute><Info /></ProtectedRoute>} />
-      <Route path="*" element={<Navigate to="/" replace />} />
-    </Routes>
+    <PublicSiteSettingsProvider>
+      <React.Suspense fallback={<div className="grid min-h-screen place-items-center bg-slate-50 text-sm font-semibold text-slate-600">Memuat halaman...</div>}>
+      <Routes>
+        <Route path="/" element={<PublicRoute><Login /></PublicRoute>} />
+        <Route path="/login" element={<PublicRoute><Login /></PublicRoute>} />
+        <Route path="/register" element={<PublicRoute><Register /></PublicRoute>} />
+        <Route path="/lupa-pin" element={<PublicRoute><LupaPin /></PublicRoute>} />
+        <Route
+          path="/admin/*"
+          element={
+            <React.Suspense fallback={<div className="grid min-h-screen place-items-center bg-slate-50 text-sm font-semibold text-slate-600">Memuat portal administrasi…</div>}>
+              <AdminPortal />
+            </React.Suspense>
+          }
+        />
+        <Route path="/dashboard" element={<ProtectedRoute><Dashboard /></ProtectedRoute>} />
+        <Route path="/profil" element={<ProtectedRoute><Profil /></ProtectedRoute>} />
+        <Route path="/cek-bansos" element={<ProtectedRoute><CekBansos /></ProtectedRoute>} />
+        <Route path="/pengaduan" element={<ProtectedRoute><Pengaduan /></ProtectedRoute>} />
+        <Route path="/detail-laporan" element={<ProtectedRoute><DetailLaporan /></ProtectedRoute>} />
+        <Route path="/tracking" element={<ProtectedRoute><DetailLaporan /></ProtectedRoute>} />
+        <Route path="/jadwal" element={<ProtectedRoute><Jadwal /></ProtectedRoute>} />
+        <Route path="/info" element={<ProtectedRoute><Info /></ProtectedRoute>} />
+        <Route path="/notifikasi" element={<Navigate to="/dashboard" replace />} />
+        <Route path="/info-bansos" element={<Info />} />
+        <Route path="*" element={<Navigate to="/" replace />} />
+      </Routes>
+      </React.Suspense>
+      <AccessibilityControls />
+    </PublicSiteSettingsProvider>
   );
 }
 

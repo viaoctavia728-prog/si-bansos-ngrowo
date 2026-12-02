@@ -9,8 +9,9 @@ import AdminWarga from './AdminWarga';
 import AdminAuditLog from './AdminAuditLog';
 import AdminPenerima from './AdminPenerima';
 import AdminJadwal from './AdminJadwal';
-import AdminNotification from './AdminNotification';
-import AdminProfil from './AdminProfil';
+import AdminProfile from './AdminProfile';
+import AdminSettings from './AdminSettings';
+import AdminWilayah from './AdminWilayah';
 
 function AdminLoginRoute() {
   return adminAuthService.isAuthenticated()
@@ -42,12 +43,14 @@ export default function AdminPortal() {
         <Route path="warga" element={<AdminWarga />} />
         <Route path="penerima" element={<AdminPenerima />} />
         <Route path="jadwal" element={<AdminJadwal />} />
-        <Route path="notifikasi" element={<AdminNotification />} />
-        <Route path="notifications" element={<AdminNotification />} />
+        <Route path="notifikasi" element={<Navigate to="/admin/jadwal#broadcast" replace />} />
+        <Route path="notifications" element={<Navigate to="/admin/jadwal#broadcast" replace />} />
         <Route path="audit-log" element={<AdminAuditLog />} />
         <Route path="audit-logs" element={<AdminAuditLog />} />
-        <Route path="profil" element={<AdminProfil />} />
-        <Route path="profile" element={<AdminProfil />} />
+        <Route path="wilayah" element={<AdminWilayah />} />
+        <Route path="pengaturan" element={<AdminSettings />} />
+        <Route path="profil" element={<AdminProfile />} />
+        <Route path="profile" element={<AdminProfile />} />
       </Route>
       <Route path="*" element={<Navigate to="/admin" replace />} />
     </Routes>
