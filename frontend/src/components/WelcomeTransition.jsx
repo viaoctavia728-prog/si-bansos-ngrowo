@@ -1,6 +1,8 @@
 import { useEffect, useState } from 'react';
+import { useWargaLayout } from './WargaLayoutContext';
 
 export default function WelcomeTransition({ userName, rt, rw, onFinish }) {
+  const { collapsed } = useWargaLayout();
   const [isVisible, setIsVisible] = useState(true);
   const [animateBatik, setAnimateBatik] = useState(false);
 
@@ -30,6 +32,8 @@ export default function WelcomeTransition({ userName, rt, rw, onFinish }) {
 
       <div
         className={`welcome-content relative z-10 max-w-xl px-6 text-center ${
+          collapsed ? 'welcome-content--sidebar-collapsed' : 'welcome-content--sidebar'
+        } ${
           animateBatik ? 'translate-y-0 opacity-100' : 'translate-y-4 opacity-0'
         }`}
       >

@@ -52,6 +52,8 @@ export default function DetailLaporan() {
         return <span className="bg-green-100 text-green-800 text-xs font-bold px-3 py-1 rounded-full border border-green-200">Selesai Ditindaklanjuti</span>;
       case 'proses':
         return <span className="bg-blue-100 text-blue-800 text-xs font-bold px-3 py-1 rounded-full border border-blue-200">Sedang Diverifikasi</span>;
+      case 'ditolak':
+        return <span className="bg-red-100 text-red-800 text-xs font-bold px-3 py-1 rounded-full border border-red-200">Laporan Ditolak</span>;
       default:
         return <span className="bg-amber-100 text-amber-800 text-xs font-bold px-3 py-1 rounded-full border border-amber-200">Menunggu Verifikasi (Pending)</span>;
     }
@@ -141,8 +143,14 @@ export default function DetailLaporan() {
                     </div>
                     {reportData.catatan_admin && (
                       <div className="pt-2">
-                        <span className="text-[#166534] font-bold block mb-1">Catatan Verifikator Desa:</span>
-                        <div className="p-3 bg-emerald-50/70 rounded-xl text-emerald-950 font-medium text-xs sm:text-sm border border-emerald-200">
+                        <span className={`${reportData.status_laporan === 'ditolak' ? 'text-red-700' : 'text-[#166534]'} font-bold block mb-1`}>
+                          {reportData.status_laporan === 'ditolak' ? 'Alasan Penolakan Petugas:' : 'Catatan Verifikator Desa:'}
+                        </span>
+                        <div className={`p-3 rounded-xl font-medium text-xs sm:text-sm border ${
+                          reportData.status_laporan === 'ditolak'
+                            ? 'bg-red-50 text-red-900 border-red-200'
+                            : 'bg-emerald-50/70 text-emerald-950 border-emerald-200'
+                        }`}>
                           {reportData.catatan_admin}
                         </div>
                       </div>
@@ -164,18 +172,32 @@ export default function DetailLaporan() {
                         reportData.status_laporan !== 'pending' ? 'bg-[#166534]' : 'bg-gray-300 animate-pulse'
                       } ring-4 ring-white`}></div>
                       <strong className={`block text-sm ${reportData.status_laporan !== 'pending' ? 'text-[#0F172A]' : 'text-[#166534] font-bold'}`}>
-                        Verifikasi Lapangan & RT/RW
+                        Verifikasi Lapangan &amp; RT/RW
                       </strong>
                       <span className="text-xs text-slate-500">Pengecekan faktual data sanggahan bersama ketua RT setempat.</span>
                     </li>
                     <li className="relative">
                       <div className={`absolute -left-[27px] top-0 w-3 h-3 rounded-full ${
-                        reportData.status_laporan === 'selesai' ? 'bg-[#166534]' : 'bg-gray-300'
+                        reportData.status_laporan === 'ditolak'
+                          ? 'bg-red-500'
+                          : reportData.status_laporan === 'selesai'
+                          ? 'bg-[#166534]'
+                          : 'bg-gray-300'
                       } ring-4 ring-white`}></div>
-                      <strong className={`block text-sm ${reportData.status_laporan === 'selesai' ? 'text-[#166534] font-bold' : 'text-slate-500'}`}>
-                        Musdes / Keputusan Tindak Lanjut
+                      <strong className={`block text-sm ${
+                        reportData.status_laporan === 'ditolak'
+                          ? 'text-red-700 font-bold'
+                          : reportData.status_laporan === 'selesai'
+                          ? 'text-[#166534] font-bold'
+                          : 'text-slate-500'
+                      }`}>
+                        {reportData.status_laporan === 'ditolak' ? 'Laporan Ditolak' : 'Musdes / Keputusan Tindak Lanjut'}
                       </strong>
-                      <span className="text-xs text-slate-500">Penetapan pembaruan data usulan DTKS kelurahan.</span>
+                      <span className="text-xs text-slate-500">
+                        {reportData.status_laporan === 'ditolak'
+                          ? 'Laporan telah diverifikasi dan dinyatakan tidak memenuhi kriteria tindak lanjut.'
+                          : 'Penetapan pembaruan data usulan DTKS kelurahan.'}
+                      </span>
                     </li>
                   </ol>
                 </section>

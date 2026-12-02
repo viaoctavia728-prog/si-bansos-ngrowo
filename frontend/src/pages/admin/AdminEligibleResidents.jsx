@@ -1,6 +1,7 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { adminService } from '../../services/admin/adminApi';
+import AdminDataExportActions from '../../components/admin/AdminDataExportActions';
 
 const EMPTY_FORM = { nik: '', nama_lengkap: '', rt: '', rw: '', desil: 4 };
 
@@ -118,10 +119,31 @@ export default function AdminEligibleResidents() {
             Tambahkan data warga di sini. Warga tetap membuat akun sendiri; desil dikelola dari satu data induk.
           </p>
         </div>
-        <button type="button" onClick={openCreate} className="gov-btn-primary self-start sm:self-auto">
-          <span className="material-symbols-outlined text-[18px]">person_add</span>
-          Tambah warga
-        </button>
+        <div className="flex flex-wrap items-center gap-2">
+          <AdminDataExportActions
+            title="Rekap Warga Eligible"
+            filename="rekap-warga-eligible"
+            headers={['NIK', 'Nama Lengkap', 'RT', 'RW', 'Desil', 'Status Data', 'Status Akun']}
+            rows={visibleResidents.map((resident) => [
+              resident.nik,
+              resident.nama_lengkap,
+              resident.rt,
+              resident.rw,
+              resident.desil,
+              resident.is_active ? 'Aktif' : 'Nonaktif / Diarsipkan',
+              resident.registered_user_id
+                ? (!resident.account_active
+                  ? 'Akun nonaktif'
+                  : resident.account_verified ? 'Terverifikasi' : 'Menunggu verifikasi')
+                : 'Belum mendaftar',
+            ])}
+            disabled={loading}
+          />
+          <button type="button" onClick={openCreate} className="gov-btn-primary self-start sm:self-auto">
+            <span className="material-symbols-outlined text-[18px]">person_add</span>
+            Tambah warga
+          </button>
+        </div>
       </div>
 
       {feedback && (

@@ -38,6 +38,12 @@ export default function Profil() {
   const [biodataOpen, setBiodataOpen] = useState(false);
   const [panduanOpen, setPanduanOpen] = useState(false);
   const [photoOpen, setPhotoOpen] = useState(false);
+  const [nikCopyState, setNikCopyState] = useState('');
+  const nikCopyTimerRef = useRef(null);
+
+  useEffect(() => () => {
+    if (nikCopyTimerRef.current) window.clearTimeout(nikCopyTimerRef.current);
+  }, []);
 
   useEffect(() => {
     if (!biodataOpen && !panduanOpen && !photoOpen) return undefined;
@@ -194,6 +200,20 @@ export default function Profil() {
     navigate('/login', { replace: true });
   };
 
+  const copyNik = async () => {
+    if (!profile?.nik) return;
+
+    try {
+      await navigator.clipboard.writeText(profile.nik);
+      setNikCopyState('success');
+    } catch {
+      setNikCopyState('error');
+    }
+
+    if (nikCopyTimerRef.current) window.clearTimeout(nikCopyTimerRef.current);
+    nikCopyTimerRef.current = window.setTimeout(() => setNikCopyState(''), 2000);
+  };
+
   const initials = (profile?.nama_lengkap || 'Warga')
     .split(' ')
     .filter(Boolean)
@@ -256,12 +276,34 @@ export default function Profil() {
             </div>
             <span className="mt-2 inline-flex items-center gap-1 rounded-full bg-emerald-50 px-2.5 py-1 text-[10px] font-semibold text-emerald-900">
               <span className="material-symbols-outlined text-[13px]">verified</span>
-              Warga Terdaftar · RT {profile?.rt || '-'} / RW {profile?.rw || '-'}
+              Warga Terdaftar
             </span>
             <h2 className="mt-2 text-lg font-bold">{profile?.nama_lengkap || 'Warga Ngrowo'}</h2>
             <div className="mt-1 flex items-center gap-2 rounded-md bg-slate-50 px-2 py-1 text-xs text-slate-500">
               <span>NIK: <span className="font-mono font-semibold">{profile?.nik || '-'}</span></span>
-              {profile?.nik && <button type="button" aria-label="Salin NIK" title="Salin NIK" onClick={() => navigator.clipboard?.writeText(profile.nik)} className="flex h-6 w-6 items-center justify-center rounded text-emerald-800 hover:bg-emerald-50"><span className="material-symbols-outlined text-[16px]">content_copy</span></button>}
+              {profile?.nik && (
+                <>
+                  <button
+                    type="button"
+                    aria-label={nikCopyState === 'success' ? 'NIK berhasil disalin' : 'Salin NIK'}
+                    title={nikCopyState === 'success' ? 'NIK disalin' : 'Salin NIK'}
+                    onClick={copyNik}
+                    className="flex h-6 w-6 items-center justify-center rounded text-emerald-800 hover:bg-emerald-50"
+                  >
+                    <span className="material-symbols-outlined text-[16px]">
+                      {nikCopyState === 'success' ? 'check' : 'content_copy'}
+                    </span>
+                  </button>
+                  {nikCopyState && (
+                    <span
+                      role={nikCopyState === 'error' ? 'alert' : 'status'}
+                      className={`text-[10px] font-semibold ${nikCopyState === 'error' ? 'text-rose-700' : 'text-emerald-700'}`}
+                    >
+                      {nikCopyState === 'success' ? 'Disalin' : 'Gagal disalin'}
+                    </span>
+                  )}
+                </>
+              )}
             </div>
             <p className="mt-2 max-w-sm text-xs text-slate-500">RT {profile?.rt || '-'} / RW {profile?.rw || '-'} · {profile?.alamat_detail || 'Alamat belum dilengkapi'}</p>
             <div className="mt-4 flex w-full max-w-sm items-center justify-center gap-2 rounded-lg bg-emerald-50 px-3 py-2 text-[11px] font-semibold text-emerald-900">
@@ -323,7 +365,6 @@ export default function Profil() {
           Keluar dari Akun
         </button>
         <p className="text-center text-[10px] font-semibold text-primary">PEMERINTAH KELURAHAN NGROWO</p>
-        <p className="-mt-3 text-center text-[9px] text-slate-500">Transparan · Akuntabel · Tepat Sasaran</p>
       </main>
       <Footer />
       </WargaMain>

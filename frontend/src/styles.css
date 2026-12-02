@@ -73,41 +73,77 @@ body {
 .portal-surface {
   position: relative;
   isolation: isolate;
+  background: linear-gradient(135deg, #f2f8f3 0%, #eaf3ec 100%);
+}
+
+/*
+  Admin layout membutuhkan sidebar dan header yang menggunakan position:fixed/sticky
+  dengan z-index tinggi. Isolation dari .portal-surface akan memotong stacking context
+  sehingga elemen fixed di dalam isolation container tidak bisa menembus keluar.
+  .admin-surface menggantikan .portal-surface dengan dekorasi yang sama tapi TANPA isolation.
+*/
+.admin-surface {
+  position: relative;
   background: var(--bg-light);
 }
 
-.portal-surface::before,
-.portal-surface::after {
+.portal-surface::before {
   position: absolute;
   z-index: 0;
-  width: min(760px, 76vw);
-  height: 260px;
+  inset: 0;
   content: "";
+  background-color: var(--batik-tint);
+  -webkit-mask-image: url('/images/sata-gondo-wangi-motif.png');
+  mask-image: url('/images/sata-gondo-wangi-motif.png');
+  -webkit-mask-repeat: repeat;
+  mask-repeat: repeat;
+  -webkit-mask-size: 760px auto;
+  mask-size: 760px auto;
+  -webkit-mask-position: center;
+  mask-position: center;
+  opacity: 0.1;
   pointer-events: none;
-  background-image: url('/images/sata-gondo-wangi-motif.png');
-  background-repeat: repeat-x;
-  background-size: 760px auto;
-  opacity: var(--batik-opacity);
-  filter: sepia(0.25) saturate(0.85);
+}
+
+.portal-surface::after {
+  content: none;
 }
 
 .portal-surface > * {
+  z-index: 1;
+}
+
+.admin-workspace::before {
+  opacity: 0.14;
+}
+
+.admin-workspace > * {
   position: relative;
   z-index: 1;
 }
 
-.portal-surface::before {
-  top: 0;
-  right: 0;
-  background-position: top right;
-  mask-image: linear-gradient(to bottom, black 0%, transparent 90%);
+.admin-stat-card-accent {
+  position: absolute;
+  inset: 0 0 auto;
+  height: 5px;
+  overflow: hidden;
+  background-color: #166534;
 }
 
-.portal-surface::after {
-  bottom: 0;
-  left: 0;
-  background-position: bottom left;
-  mask-image: linear-gradient(to top, black 0%, transparent 90%);
+.admin-stat-card-accent::after {
+  position: absolute;
+  inset: 0;
+  content: "";
+  background-color: #a7f3d0;
+  -webkit-mask-image: url('/images/sata-gondo-wangi-motif.png');
+  mask-image: url('/images/sata-gondo-wangi-motif.png');
+  -webkit-mask-repeat: repeat-x;
+  mask-repeat: repeat-x;
+  -webkit-mask-size: 150px 105px;
+  mask-size: 150px 105px;
+  -webkit-mask-position: center 48%;
+  mask-position: center 48%;
+  opacity: 0.75;
 }
 
 html[data-batik-theme="dark"] {
@@ -132,13 +168,204 @@ html[data-batik-theme="light"] .portal-surface::after {
   mix-blend-mode: multiply;
 }
 
-@media (max-width: 639px) {
-  .portal-surface::before,
-  .portal-surface::after {
-    width: 100%;
-    height: 190px;
-    background-size: 560px auto;
-  }
+html[data-batik-theme="dark"] {
+  color-scheme: dark;
+  --bg-light: #0b1220;
+  --bg-soft: #111827;
+  --text-dark: #f1f5f9;
+  --text-muted: #cbd5e1;
+  --line: #334155;
+  --primary-green: #4ade80;
+  --primary-dark: #052e16;
+  --primary-hover: #064e3b;
+}
+
+html[data-batik-theme="dark"] body {
+  background-color: #0b1220;
+  color: #e2e8f0;
+}
+
+html[data-batik-theme="dark"] :is(.admin-surface, .portal-surface, .admin-workspace) {
+  background: linear-gradient(135deg, #0b1220 0%, #111827 100%);
+}
+
+html[data-batik-theme="dark"] .portal-surface::before {
+  background-color: #86efac;
+  filter: none;
+  mix-blend-mode: screen;
+  opacity: 0.08;
+}
+
+html[data-batik-theme="dark"] :is(
+  .gov-card,
+  .accessibility-panel,
+  .modal-panel,
+  [class~="bg-white"],
+  [class~="bg-white/95"],
+  [class~="bg-white/90"],
+  [class~="bg-white/80"]
+) {
+  background-color: #1e293b !important;
+}
+
+html[data-batik-theme="dark"] :is(
+  [class~="bg-slate-50"],
+  [class~="bg-slate-50/50"],
+  [class~="bg-slate-50/60"],
+  [class~="bg-gray-50"],
+  [class~="bg-[#f8fafc]"],
+  [class~="bg-[#F8FAFC]"],
+  [class~="bg-[#F8FAF8]"]
+) {
+  background-color: #111827 !important;
+}
+
+html[data-batik-theme="dark"] :is(
+  [class~="bg-slate-100"],
+  [class~="bg-gray-100"],
+  [class~="bg-slate-200"],
+  [class~="bg-gray-200"]
+) {
+  background-color: #334155 !important;
+}
+
+html[data-batik-theme="dark"] :is(
+  [class~="bg-primary-soft"],
+  [class~="bg-primary-soft/50"],
+  [class~="bg-primary-soft/60"],
+  [class~="bg-primary-soft/70"],
+  [class~="bg-emerald-50"],
+  [class~="bg-emerald-50/50"],
+  [class~="bg-emerald-50/60"],
+  [class~="bg-emerald-50/70"],
+  [class~="bg-green-50"],
+  [class~="bg-blue-50"],
+  [class~="bg-sky-50"],
+  [class~="bg-amber-50"],
+  [class~="bg-orange-50"],
+  [class~="bg-yellow-50"],
+  [class~="bg-rose-50"],
+  [class~="bg-red-50"],
+  [class~="bg-indigo-50"],
+  [class~="bg-purple-50"],
+  [class~="bg-teal-50"]
+) {
+  background-color: #263449 !important;
+}
+
+html[data-batik-theme="dark"] :is(
+  [class~="text-slate-900"],
+  [class~="text-gray-900"],
+  [class~="text-[#0F172A]"],
+  [class~="text-[#0f172a]"]
+) {
+  color: #f8fafc !important;
+}
+
+html[data-batik-theme="dark"] :is(
+  [class~="text-slate-800"],
+  [class~="text-slate-700"],
+  [class~="text-gray-800"],
+  [class~="text-gray-700"]
+) {
+  color: #e2e8f0 !important;
+}
+
+html[data-batik-theme="dark"] :is(
+  [class~="text-slate-600"],
+  [class~="text-slate-500"],
+  [class~="text-slate-400"],
+  [class~="text-gray-600"],
+  [class~="text-gray-500"],
+  [class~="text-gray-400"]
+) {
+  color: #b6c2d2 !important;
+}
+
+html[data-batik-theme="dark"] :is(
+  [class~="text-primary"],
+  [class~="text-[#166534]"],
+  [class~="text-emerald-950"],
+  [class~="text-emerald-900"],
+  [class~="text-emerald-800"],
+  [class~="text-emerald-700"],
+  [class~="text-green-900"],
+  [class~="text-green-800"],
+  [class~="text-green-700"]
+) {
+  color: #86efac !important;
+}
+
+html[data-batik-theme="dark"] :is(
+  [class~="text-blue-900"],
+  [class~="text-blue-800"],
+  [class~="text-blue-700"],
+  [class~="text-sky-900"],
+  [class~="text-sky-800"],
+  [class~="text-sky-700"]
+) {
+  color: #93c5fd !important;
+}
+
+html[data-batik-theme="dark"] :is(
+  [class~="text-amber-900"],
+  [class~="text-amber-800"],
+  [class~="text-amber-700"],
+  [class~="text-orange-900"],
+  [class~="text-orange-800"],
+  [class~="text-orange-700"]
+) {
+  color: #fcd34d !important;
+}
+
+html[data-batik-theme="dark"] :is(
+  [class~="text-rose-900"],
+  [class~="text-rose-800"],
+  [class~="text-rose-700"],
+  [class~="text-red-900"],
+  [class~="text-red-800"],
+  [class~="text-red-700"]
+) {
+  color: #fda4af !important;
+}
+
+html[data-batik-theme="dark"] :is(
+  [class~="border-slate-100"],
+  [class~="border-slate-200"],
+  [class~="border-slate-300"],
+  [class~="border-gray-100"],
+  [class~="border-gray-200"],
+  [class~="border-gray-300"]
+) {
+  border-color: #475569 !important;
+}
+
+html[data-batik-theme="dark"] :is(.gov-input, input:not([type="checkbox"]):not([type="radio"]), select, textarea) {
+  border-color: #475569;
+  background-color: #0f172a;
+  color: #f1f5f9;
+}
+
+html[data-batik-theme="dark"] input[type="checkbox"],
+html[data-batik-theme="dark"] input[type="radio"] {
+  accent-color: #4ade80;
+}
+
+html[data-batik-theme="dark"] :is(
+  [class~="hover:bg-slate-50"]:hover,
+  [class~="hover:bg-slate-100"]:hover,
+  [class~="hover:bg-gray-50"]:hover,
+  [class~="hover:bg-gray-100"]:hover
+) {
+  background-color: #334155 !important;
+}
+
+html[data-batik-theme="dark"] .admin-stat-card-accent {
+  background-color: #065f46;
+}
+
+html[data-batik-theme="dark"] .admin-stat-card-accent::after {
+  background-color: #a7f3d0;
 }
 
 h1, h2, h3, h4, h5, h6 {
@@ -226,7 +453,7 @@ img {
 /* Shell terpusat portal warga (selaras dengan konten admin) */
 .warga-shell {
   width: 100%;
-  max-width: 1280px;
+  max-width: 1180px;
   margin-inline: auto;
   padding-inline: 1rem;
 }
@@ -245,7 +472,7 @@ img {
 
 .warga-content {
   width: 100%;
-  max-width: 960px;
+  max-width: 1120px;
   margin-inline: auto;
   padding-inline: 1rem;
 }
@@ -265,7 +492,7 @@ img {
 /* ====== KOMPONEN KARTU PEMERINTAH ====== */
 @layer components {
   .gov-card {
-    @apply rounded-xl border border-slate-200 bg-white shadow-civic;
+    @apply rounded-xl border border-slate-200 bg-white shadow-[0_8px_24px_rgba(15,23,42,0.07)];
   }
 
   .gov-card-hover {
@@ -414,6 +641,16 @@ img {
   transition:
     opacity 1400ms cubic-bezier(0.4, 0, 0.2, 1) 180ms,
     transform 1400ms cubic-bezier(0.4, 0, 0.2, 1) 180ms;
+}
+
+@media (min-width: 1024px) {
+  .welcome-content--sidebar {
+    translate: 8rem 0;
+  }
+
+  .welcome-content--sidebar-collapsed {
+    translate: 38px 0;
+  }
 }
 
 .welcome-kicker {
@@ -659,6 +896,14 @@ html[data-high-contrast="true"] body {
   color: #050505;
 }
 
+html[data-high-contrast="true"] .portal-surface {
+  background: #ffffff;
+}
+
+html[data-high-contrast="true"] .portal-surface::before {
+  display: none;
+}
+
 html[data-high-contrast="true"] :is(
   .text-slate-400,
   .text-slate-500,
@@ -704,6 +949,112 @@ html[data-high-contrast="true"] :focus-visible {
   outline: 3px solid #000000 !important;
   outline-offset: 3px;
   box-shadow: 0 0 0 2px #ffffff;
+}
+
+html[data-high-contrast="true"] {
+  color-scheme: light;
+}
+
+html[data-high-contrast="true"] :is(.admin-surface, .portal-surface, .admin-workspace) {
+  background: #ffffff !important;
+}
+
+html[data-high-contrast="true"] :is(
+  .gov-card,
+  .gov-input,
+  .accessibility-panel,
+  .modal-panel,
+  [class~="bg-white"],
+  [class~="bg-white/95"],
+  [class~="bg-white/90"],
+  [class~="bg-white/80"],
+  [class~="bg-[#f8fafc]"],
+  [class~="bg-[#F8FAFC]"],
+  [class~="bg-[#F8FAF8]"],
+  [class~="bg-slate-50"],
+  [class~="bg-slate-50/50"],
+  [class~="bg-slate-50/60"],
+  [class~="bg-slate-100"],
+  [class~="bg-gray-50"],
+  [class~="bg-gray-100"],
+  [class~="bg-primary-soft"],
+  [class~="bg-primary-soft/50"],
+  [class~="bg-primary-soft/60"],
+  [class~="bg-primary-soft/70"],
+  [class~="bg-emerald-50"],
+  [class~="bg-emerald-50/50"],
+  [class~="bg-emerald-50/60"],
+  [class~="bg-emerald-50/70"],
+  [class~="bg-green-50"],
+  [class~="bg-blue-50"],
+  [class~="bg-sky-50"],
+  [class~="bg-amber-50"],
+  [class~="bg-orange-50"],
+  [class~="bg-yellow-50"],
+  [class~="bg-rose-50"],
+  [class~="bg-red-50"],
+  [class~="bg-indigo-50"],
+  [class~="bg-purple-50"],
+  [class~="bg-teal-50"]
+) {
+  background-color: #ffffff !important;
+}
+
+html[data-high-contrast="true"] :is(
+  [class~="text-slate-900"],
+  [class~="text-slate-800"],
+  [class~="text-slate-700"],
+  [class~="text-slate-600"],
+  [class~="text-slate-500"],
+  [class~="text-gray-900"],
+  [class~="text-gray-800"],
+  [class~="text-gray-700"],
+  [class~="text-gray-600"],
+  [class~="text-gray-500"],
+  [class~="text-[#0F172A]"],
+  [class~="text-[#0f172a]"]
+) {
+  color: #050505 !important;
+}
+
+html[data-high-contrast="true"] :is(
+  [class~="text-primary"],
+  [class~="text-[#166534]"],
+  [class~="text-emerald-950"],
+  [class~="text-emerald-900"],
+  [class~="text-emerald-800"],
+  [class~="text-emerald-700"],
+  [class~="text-emerald-600"],
+  [class~="text-green-900"],
+  [class~="text-green-800"],
+  [class~="text-green-700"],
+  [class~="text-blue-900"],
+  [class~="text-blue-800"],
+  [class~="text-blue-700"],
+  [class~="text-sky-900"],
+  [class~="text-sky-800"],
+  [class~="text-sky-700"],
+  [class~="text-amber-900"],
+  [class~="text-amber-800"],
+  [class~="text-amber-700"],
+  [class~="text-rose-900"],
+  [class~="text-rose-800"],
+  [class~="text-rose-700"],
+  [class~="text-red-900"],
+  [class~="text-red-800"],
+  [class~="text-red-700"]
+) {
+  color: #003318 !important;
+}
+
+html[data-high-contrast="true"] :is(.gov-input, input:not([type="checkbox"]):not([type="radio"]), select, textarea) {
+  border-color: #000000 !important;
+  background-color: #ffffff !important;
+  color: #000000 !important;
+}
+
+html[data-high-contrast="true"] .admin-stat-card-accent::after {
+  display: none;
 }
 
 /* Transisi halus untuk interaksi umum */

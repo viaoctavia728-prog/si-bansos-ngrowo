@@ -12,7 +12,7 @@ export default function AccessibilityControls() {
     () => window.localStorage.getItem('accessibility-high-contrast') === 'true',
   );
   const [batikTheme, setBatikTheme] = useState(
-    () => window.localStorage.getItem('batik-theme') || 'light',
+    () => window.localStorage.getItem('batik-theme') === 'dark' ? 'dark' : 'light',
   );
   const triggerRef = useRef(null);
   const panelRef = useRef(null);
@@ -100,8 +100,8 @@ export default function AccessibilityControls() {
           </div>
 
           <div className="mt-4 border-t border-slate-200 pt-4">
-            <p className="mb-2 text-sm font-bold text-slate-800">Warna motif batik</p>
-            <div className="grid grid-cols-2 gap-2" role="group" aria-label="Pilih warna motif batik">
+            <p className="mb-2 text-sm font-bold text-slate-800">Tema tampilan</p>
+            <div className="grid grid-cols-2 gap-2" role="group" aria-label="Pilih tema tampilan">
               {[
                 { value: 'light', label: 'Terang', icon: 'light_mode' },
                 { value: 'dark', label: 'Gelap', icon: 'dark_mode' },

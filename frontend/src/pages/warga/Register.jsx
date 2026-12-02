@@ -3,11 +3,13 @@ import { Link, useNavigate } from 'react-router-dom';
 import logoBojonegoro from '../../images/logo bojonegoro.jpg';
 import logoNgrowo from '../../images/logo ngrowo.png';
 import { authService } from '../../services/auth';
+import { usePublicSiteSettings } from '../../components/PublicSiteSettingsContext';
 
 const maskIdentityNumber = (value) => `${value.slice(0, 4)}${'*'.repeat(Math.max(value.length - 8, 0))}${value.slice(-4)}`;
 
 export default function Register({ embedded = false, onClose, onSuccess }) {
   const navigate = useNavigate();
+  const { settings, settingsError, wilayah, wilayahError } = usePublicSiteSettings();
   const alertRef = useRef(null);
   const [showPassword, setShowPassword] = useState(false);
   const [showConfirmPassword, setShowConfirmPassword] = useState(false);
@@ -31,6 +33,15 @@ export default function Register({ embedded = false, onClose, onSuccess }) {
   const [registrationComplete, setRegistrationComplete] = useState(false);
   const [verificationStatus, setVerificationStatus] = useState('verified');
   const [secondsRemaining, setSecondsRemaining] = useState(10);
+
+  useEffect(() => {
+    if (!wilayah.length) return;
+    setFormData((previous) => {
+      const currentPairExists = wilayah.some((item) => item.rt === previous.rt && item.rw === previous.rw);
+      if (currentPairExists) return previous;
+      return { ...previous, rt: wilayah[0].rt, rw: wilayah[0].rw };
+    });
+  }, [wilayah]);
 
   // Saat ada kesalahan, gulir ke atas dan fokuskan peringatan agar langsung terlihat
   useEffect(() => {
@@ -71,7 +82,18 @@ export default function Register({ embedded = false, onClose, onSuccess }) {
 
   const handleChange = (e) => {
     const { id, value } = e.target;
-    setFormData((prev) => ({ ...prev, [id]: value }));
+    setFormData((prev) => {
+      if (id === 'rw') {
+        const rwResidents = wilayah.filter((item) => item.rw === value);
+        const currentRtIsValid = rwResidents.some((item) => item.rt === prev.rt);
+        return {
+          ...prev,
+          rw: value,
+          rt: currentRtIsValid ? prev.rt : rwResidents[0]?.rt || '',
+        };
+      }
+      return { ...prev, [id]: value };
+    });
     if (errorField === id) {
       setErrorField('');
       setErrorMessage('');
@@ -101,6 +123,11 @@ export default function Register({ embedded = false, onClose, onSuccess }) {
 
     if (!/^0\d{8,14}$/.test(formData.no_hp.replace(/[^0-9]/g, ''))) {
       showError('Nomor WhatsApp/HP tidak valid. Gunakan angka dan awali dengan 0.', 'no_hp');
+      return;
+    }
+
+    if (!wilayah.some((item) => item.rt === formData.rt && item.rw === formData.rw)) {
+      showError('Wilayah belum tersedia. Silakan hubungi admin desa.', 'rt');
       return;
     }
 
@@ -450,10 +477,11 @@ export default function Register({ embedded = false, onClose, onSuccess }) {
                         value={formData.rw}
                         onChange={handleChange}
                         required
+                        disabled={!wilayah.length}
                       >
-                        <option value="001">RW 01</option>
-                        <option value="002">RW 02</option>
-                        <option value="003">RW 03</option>
+                        {Array.from(new Set(wilayah.map((item) => item.rw))).map((rw) => (
+                          <option key={rw} value={rw}>RW {Number(rw)}</option>
+                        ))}
                       </select>
                       <span className="material-symbols-outlined absolute right-3 pointer-events-none text-[#64748B]">arrow_drop_down</span>
                     </div>
@@ -468,14 +496,16 @@ export default function Register({ embedded = false, onClose, onSuccess }) {
                         value={formData.rt}
                         onChange={handleChange}
                         required
+                        disabled={!wilayah.length}
                       >
-                        <option value="001">RT 01</option>
-                        <option value="002">RT 02</option>
-                        <option value="003">RT 03</option>
-                        <option value="004">RT 04</option>
+                        {wilayah.filter((item) => item.rw === formData.rw).map((item) => (
+                          <option key={`${item.rt}-${item.rw}`} value={item.rt}>RT {Number(item.rt)}</option>
+                        ))}
                       </select>
                       <span className="material-symbols-outlined absolute right-3 pointer-events-none text-[#64748B]">arrow_drop_down</span>
                     </div>
+                    {wilayahError && <p role="alert" className="text-xs font-semibold text-rose-700">{wilayahError}</p>}
+                    {!wilayahError && !wilayah.length && <p role="status" className="text-xs text-amber-700">Daftar wilayah sedang dimuat atau belum diatur admin.</p>}
                   </div>
                 </div>
               </div>
@@ -631,8 +661,9 @@ export default function Register({ embedded = false, onClose, onSuccess }) {
               <div>
                 <h4 className="text-[15px] sm:text-[16px] font-semibold text-[#0F172A]">Mengalami Kendala Pendaftaran Mandiri?</h4>
                 <p className="text-[13px] sm:text-[14px] text-slate-500 mt-1 leading-relaxed">
-                  Warga lansia atau yang terkendala akses digital dapat mendaftar langsung di <strong>Kantor Balai Desa Ngrowo</strong> setiap hari kerja (08.00 - 15.00 WIB) atau meminta pendampingan kepada <strong>Ketua RT setempat</strong>.
+                  Warga lansia atau yang terkendala akses digital dapat mendaftar langsung di <strong>{settings.office_address}</strong> ({settings.office_hours}) atau meminta pendampingan kepada <strong>Ketua RT setempat</strong>.
                 </p>
+                {settingsError && <p role="alert" className="mt-2 text-xs font-semibold text-rose-700">Informasi kantor desa gagal dimuat. Hubungi admin desa untuk memastikan alamat dan jam pelayanan.</p>}
               </div>
             </div>
           </aside>

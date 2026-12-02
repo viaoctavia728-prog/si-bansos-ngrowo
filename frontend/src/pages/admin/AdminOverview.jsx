@@ -354,7 +354,8 @@ function StatCard({ label, value, subtext, icon, tone, loading, available, stagg
   const currentTone = toneClasses[tone] || toneClasses.blue;
 
   return (
-    <div className="gov-card motion-card flex flex-col justify-between p-5" style={{ '--stagger-index': staggerIndex }}>
+    <div className="gov-card motion-card relative flex flex-col justify-between overflow-hidden p-5" style={{ '--stagger-index': staggerIndex }}>
+      <div aria-hidden="true" className="admin-stat-card-accent" />
       <div className="flex items-center justify-between">
         <span className="text-xs font-bold text-slate-500 tracking-wide">{label}</span>
         <div className={`h-10 w-10 rounded-xl flex items-center justify-center border ${currentTone.bg} ${currentTone.border} ${currentTone.text}`}>

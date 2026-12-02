@@ -10,6 +10,7 @@ from app.db.base import Base
 from app.db.session import SessionLocal, engine
 from app.models.user import User
 from app.models.eligible_resident import EligibleResident
+from app.models.wilayah import WilayahNgrowo
 import app.models  # noqa: F401 - load models before create_all
 
 
@@ -19,6 +20,10 @@ def create_tables(max_retries: int = 30, delay_seconds: int = 2):
             Base.metadata.create_all(bind=engine)
             ensure_username_column()
             ensure_user_status_columns()
+            ensure_user_deactivation_columns()
+            ensure_admin_security_columns()
+            ensure_wilayah_active_column()
+            ensure_wilayah_archive_column()
             ensure_resident_active_columns()
             ensure_eligible_resident_location_columns()
             ensure_notification_preference_column()
@@ -27,6 +32,7 @@ def create_tables(max_retries: int = 30, delay_seconds: int = 2):
             ensure_desil_columns()
             ensure_bansos_period_column()
             drop_dusun_columns()
+            seed_default_wilayah()
             seed_default_admin()
             activate_eligible_citizens()
             seed_missing_usernames()
@@ -70,6 +76,64 @@ def ensure_user_status_columns():
         for column, definition in missing_columns.items():
             if column not in columns:
                 connection.execute(text(f"ALTER TABLE users ADD COLUMN {column} {definition}"))
+
+
+def ensure_user_deactivation_columns():
+    columns = {column["name"] for column in inspect(engine).get_columns("users")}
+    missing_columns = {
+        "deactivation_reason": "VARCHAR(255) NULL",
+        "deactivated_at": "DATETIME NULL",
+        "deactivated_by": "INTEGER NULL",
+    }
+    with engine.begin() as connection:
+        for column, definition in missing_columns.items():
+            if column not in columns:
+                connection.execute(text(f"ALTER TABLE users ADD COLUMN {column} {definition}"))
+
+
+def ensure_admin_security_columns():
+    columns = {column["name"] for column in inspect(engine).get_columns("users")}
+    missing_columns = {
+        "session_version": "INTEGER NOT NULL DEFAULT 0",
+        "notifikasi_login_baru": "BOOLEAN NOT NULL DEFAULT TRUE",
+    }
+    with engine.begin() as connection:
+        for column, definition in missing_columns.items():
+            if column not in columns:
+                connection.execute(text(f"ALTER TABLE users ADD COLUMN {column} {definition}"))
+
+
+def ensure_wilayah_active_column():
+    columns = {column["name"] for column in inspect(engine).get_columns("wilayah_ngrowo")}
+    if "is_active" not in columns:
+        with engine.begin() as connection:
+            connection.execute(
+                text("ALTER TABLE wilayah_ngrowo ADD COLUMN is_active BOOLEAN NOT NULL DEFAULT TRUE")
+            )
+
+
+def ensure_wilayah_archive_column():
+    columns = {column["name"] for column in inspect(engine).get_columns("wilayah_ngrowo")}
+    if "is_archived" not in columns:
+        with engine.begin() as connection:
+            connection.execute(
+                text("ALTER TABLE wilayah_ngrowo ADD COLUMN is_archived BOOLEAN NOT NULL DEFAULT FALSE")
+            )
+
+
+def seed_default_wilayah():
+    db: Session = SessionLocal()
+    try:
+        if db.query(WilayahNgrowo.id_wilayah).first():
+            return
+        db.add_all(
+            WilayahNgrowo(rt=f"{rt:03d}", rw=f"{rw:03d}")
+            for rw in range(1, 4)
+            for rt in range(1, 5)
+        )
+        db.commit()
+    finally:
+        db.close()
 
 
 def ensure_resident_active_columns():

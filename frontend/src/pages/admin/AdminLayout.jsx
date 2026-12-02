@@ -1,12 +1,19 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { NavLink, Outlet, useNavigate, useLocation, Link } from 'react-router-dom';
 import { adminAuthService } from '../../services/admin/adminAuth';
+import { adminService } from '../../services/admin/adminApi';
+import NotificationDrawer from '../../components/NotificationDrawer';
 import logoNgrowo from '../../images/logo ngrowo.png';
 
 export default function AdminLayout() {
   const navigate = useNavigate();
   const location = useLocation();
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
+  const [pendingComplaintCount, setPendingComplaintCount] = useState(null);
+  const [pendingComplaintError, setPendingComplaintError] = useState(false);
+  const [notificationDrawerOpen, setNotificationDrawerOpen] = useState(false);
+  const [unreadNotificationCount, setUnreadNotificationCount] = useState(0);
+  const [notificationLoadError, setNotificationLoadError] = useState(false);
   const adminUser = adminAuthService.getCurrentUser();
   const adminInitials = (adminUser?.nama_lengkap || 'Admin')
     .split(' ')
@@ -30,8 +37,82 @@ export default function AdminLayout() {
     { to: '/admin/penerima', label: 'Data Penerima', icon: 'folder_shared', aliases: ['/admin/penerima'] },
     { to: '/admin/pengaduan', label: 'Pengaduan', icon: 'assignment', aliases: ['/admin/pengaduan'] },
     { to: '/admin/jadwal', label: 'Jadwal & Broadcast', icon: 'calendar_month', aliases: ['/admin/jadwal', '/admin/notifikasi'] },
+    { to: '/admin/wilayah', label: 'Kelola Wilayah', icon: 'map', aliases: ['/admin/wilayah'] },
     { to: '/admin/audit-logs', label: 'Audit Log', icon: 'history_edu', aliases: ['/admin/audit-logs', '/admin/audit-log'] },
+    { to: '/admin/pengaturan', label: 'Pengaturan Desa', icon: 'settings', aliases: ['/admin/pengaturan'] },
+    { to: '/admin/profil', label: 'Profil Admin', icon: 'manage_accounts', aliases: ['/admin/profil', '/admin/profile'] },
   ];
+
+  useEffect(() => {
+    let active = true;
+
+    const loadPendingComplaintCount = async () => {
+      try {
+        const reports = await adminService.getPengaduan();
+        if (!Array.isArray(reports)) {
+          throw new Error('Format data pengaduan dari server tidak valid.');
+        }
+        if (active) {
+          setPendingComplaintCount(reports.filter((report) => report.status_laporan === 'pending').length);
+          setPendingComplaintError(false);
+        }
+      } catch {
+        if (active) {
+          setPendingComplaintCount(null);
+          setPendingComplaintError(true);
+        }
+      }
+    };
+
+    loadPendingComplaintCount();
+    return () => {
+      active = false;
+    };
+  }, [location.pathname]);
+
+  useEffect(() => {
+    let active = true;
+    adminService.getNotifications()
+      .then((notifications) => {
+        if (!Array.isArray(notifications)) {
+          throw new Error('Format notifikasi dari server tidak valid.');
+        }
+        if (active) {
+          setUnreadNotificationCount(notifications.filter((item) => !item.is_read && !item.read_at).length);
+          setNotificationLoadError(false);
+        }
+      })
+      .catch(() => {
+        if (active) setNotificationLoadError(true);
+      });
+    return () => { active = false; };
+  }, []);
+
+  const renderComplaintBadge = () => {
+    if (pendingComplaintCount === null && !pendingComplaintError) return null;
+    if (!pendingComplaintError && pendingComplaintCount === 0) return null;
+
+    const label = pendingComplaintError
+      ? 'Jumlah pengaduan gagal dimuat'
+      : `${pendingComplaintCount} pengaduan perlu ditindaklanjuti`;
+    const value = pendingComplaintError
+      ? '!'
+      : pendingComplaintCount > 99
+        ? '99+'
+        : pendingComplaintCount;
+
+    return (
+      <span
+        title={label}
+        aria-label={label}
+        className={`inline-flex h-5 min-w-5 items-center justify-center rounded-full px-1.5 text-[10px] font-bold ${
+          pendingComplaintError ? 'bg-rose-500 text-white' : 'bg-amber-500 text-white'
+        }`}
+      >
+        {value}
+      </span>
+    );
+  };
 
   const isLinkActive = (item) => {
     return item.aliases.some((alias) => {
@@ -43,7 +124,7 @@ export default function AdminLayout() {
   };
 
   return (
-    <div className="portal-surface admin-surface min-h-screen bg-[#f8fafc] text-slate-800 flex font-sans antialiased">
+    <div className="admin-surface h-screen overflow-hidden bg-[#f8fafc] text-slate-800 flex font-sans antialiased">
       {/* SIDEBAR DESKTOP */}
       <aside className="fixed inset-y-0 left-0 z-40 hidden w-64 flex-col border-r border-slate-200 bg-white lg:flex shadow-sm">
         {/* Brand / Logo */}
@@ -58,17 +139,6 @@ export default function AdminLayout() {
               SI-BANSOS NGROWO
             </h1>
             <p className="text-[11px] font-medium text-slate-500">Desa Ngrowo, Bojonegoro</p>
-          </div>
-        </div>
-
-        {/* Portal Resmi Badge */}
-        <div className="px-5 pt-4 pb-2">
-          <div className="flex items-center gap-2.5 rounded-xl bg-emerald-50/70 border border-emerald-100/80 px-3 py-2 text-emerald-900">
-            <span className="material-symbols-outlined text-[19px] text-[#166534]">verified</span>
-            <div className="leading-tight">
-              <span className="block text-[11px] font-bold text-emerald-950">Portal Resmi</span>
-              <span className="block text-[10px] text-[#166534] font-medium">Pemerintah Desa</span>
-            </div>
           </div>
         </div>
 
@@ -90,6 +160,7 @@ export default function AdminLayout() {
                   {item.icon}
                 </span>
                 <span className="flex-1 truncate">{item.label}</span>
+                {item.to === '/admin/pengaduan' && renderComplaintBadge()}
               </NavLink>
             );
           })}
@@ -109,7 +180,7 @@ export default function AdminLayout() {
       </aside>
 
       {/* MAIN CONTAINER */}
-      <div className="flex-1 lg:pl-64 flex flex-col min-h-screen">
+      <div className="flex-1 lg:pl-64 flex flex-col h-screen min-h-0">
         {/* TOPBAR / HEADER */}
         <header className="sticky top-0 z-30 flex h-16 sm:h-20 items-center justify-between border-b border-slate-200 bg-white/95 px-4 sm:px-8 backdrop-blur shadow-xs">
           {/* Mobile hamburger & logo */}
@@ -136,15 +207,20 @@ export default function AdminLayout() {
           {/* Notification control */}
           <div className="flex items-center gap-3 sm:gap-4 shrink-0">
             {/* Notification bell */}
-            <Link
-              to="/admin/notifikasi"
+            <button
+              type="button"
+              onClick={() => setNotificationDrawerOpen(true)}
               className="relative flex h-10 w-10 items-center justify-center rounded-xl border border-slate-200/80 text-slate-600 hover:bg-slate-50 hover:text-[#166534] transition-colors"
-              title="Kirim Notifikasi Real-time"
-              aria-label="Kirim Notifikasi"
+              title="Pemberitahuan akun admin"
+              aria-label={`Pemberitahuan akun admin${unreadNotificationCount ? `, ${unreadNotificationCount} belum dibaca` : ''}`}
             >
               <span className="material-symbols-outlined text-[20px]">notifications</span>
-              <span className="absolute top-2 right-2.5 h-2 w-2 rounded-full bg-rose-500 ring-2 ring-white"></span>
-            </Link>
+              {(unreadNotificationCount > 0 || notificationLoadError) && (
+                <span className="absolute -right-1 -top-1 inline-flex h-4 min-w-4 items-center justify-center rounded-full bg-rose-500 px-1 text-[9px] font-bold text-white ring-2 ring-white">
+                  {notificationLoadError ? '!' : unreadNotificationCount > 99 ? '99+' : unreadNotificationCount}
+                </span>
+              )}
+            </button>
             <Link
               to="/admin/profil"
               className="flex h-10 w-10 items-center justify-center rounded-xl border border-slate-200/80 text-left hover:bg-slate-50 transition-colors"
@@ -183,7 +259,8 @@ export default function AdminLayout() {
                       }`}
                     >
                       <span className="material-symbols-outlined text-[20px]">{item.icon}</span>
-                      <span>{item.label}</span>
+                      <span className="flex-1 truncate">{item.label}</span>
+                      {item.to === '/admin/pengaduan' && renderComplaintBadge()}
                     </NavLink>
                   );
                 })}
@@ -202,10 +279,17 @@ export default function AdminLayout() {
         )}
 
         {/* OUTLET FOR SUBPAGES */}
-        <main className="flex-1 p-4 sm:p-6 lg:p-8 max-w-[1600px] w-full mx-auto">
+        <main className="portal-surface admin-workspace flex-1 min-h-0 overflow-y-auto p-4 sm:p-6 lg:p-8 max-w-[1600px] w-full mx-auto">
           <Outlet />
         </main>
       </div>
+      <NotificationDrawer
+        open={notificationDrawerOpen}
+        onClose={() => setNotificationDrawerOpen(false)}
+        onUnreadCountChange={setUnreadNotificationCount}
+        service={adminService}
+        title="Pemberitahuan akun admin"
+      />
     </div>
   );
 }

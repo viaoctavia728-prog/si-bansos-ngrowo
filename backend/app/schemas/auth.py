@@ -1,6 +1,6 @@
 from datetime import datetime
 from typing import Optional
-from pydantic import BaseModel, Field, field_validator
+from pydantic import BaseModel, Field, field_validator, ConfigDict
 
 
 class UserRegister(BaseModel):
@@ -59,6 +59,22 @@ class UserProfileUpdate(BaseModel):
         return value
 
 
+class AdminPasswordChange(BaseModel):
+    current_password: str = Field(min_length=1, max_length=72)
+    new_password: str = Field(min_length=6, max_length=72)
+
+    @field_validator("new_password")
+    @classmethod
+    def enforce_new_password_byte_limit(cls, value):
+        if len(value.encode("utf-8")) > 72:
+            raise ValueError("Password maksimal 72 byte.")
+        return value
+
+
+class AdminLoginAlertUpdate(BaseModel):
+    enabled: bool
+
+
 class UserResponse(BaseModel):
     id_user: int
     nik: str
@@ -74,9 +90,11 @@ class UserResponse(BaseModel):
     is_ngrowo_resident: Optional[bool] = False
     is_verified: Optional[bool] = False
     is_active: bool = True
+    deactivation_reason: Optional[str] = None
+    deactivated_at: Optional[datetime] = None
+    deactivated_by: Optional[int] = None
     desil: Optional[int] = Field(default=None, ge=1, le=10)
     notifikasi_otomatis: bool = True
     created_at: Optional[datetime] = None
 
-    class Config:
-        from_attributes = True
+    model_config = ConfigDict(from_attributes=True)

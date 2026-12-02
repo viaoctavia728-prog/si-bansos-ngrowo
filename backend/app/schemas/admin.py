@@ -1,7 +1,7 @@
-from datetime import date
-from typing import Optional
+from datetime import date, datetime
+from typing import Literal, Optional
 
-from pydantic import BaseModel, Field, field_validator
+from pydantic import BaseModel, Field, field_validator, ConfigDict, model_validator
 
 
 class EligibleResidentCreate(BaseModel):
@@ -42,8 +42,7 @@ class EligibleResidentResponse(BaseModel):
     account_active: Optional[bool] = None
     account_verified: Optional[bool] = None
 
-    class Config:
-        from_attributes = True
+    model_config = ConfigDict(from_attributes=True)
 
 
 class AdminWargaCreate(BaseModel):
@@ -91,6 +90,28 @@ class AdminWargaUpdate(BaseModel):
         if value is not None and len(value.encode("utf-8")) > 72:
             raise ValueError("Password maksimal 72 byte.")
         return value
+
+
+class AdminWargaDeactivate(BaseModel):
+    reason: Literal[
+        "permintaan_warga",
+        "akun_ganda",
+        "data_tidak_valid",
+        "keamanan_akun",
+        "lainnya",
+    ]
+    detail: Optional[str] = Field(default=None, max_length=120)
+
+    @field_validator("detail", mode="before")
+    @classmethod
+    def strip_detail(cls, value):
+        return value.strip() if isinstance(value, str) else value
+
+    @model_validator(mode="after")
+    def require_other_reason_detail(self):
+        if self.reason == "lainnya" and not self.detail:
+            raise ValueError("Keterangan wajib diisi untuk alasan lainnya.")
+        return self
 
 
 class JadwalBansosCreate(BaseModel):

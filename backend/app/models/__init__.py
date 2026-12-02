@@ -8,6 +8,8 @@ from app.models.eligible_resident import EligibleResident
 from app.models.notification import NotificationHistory
 from app.models.notification_read import NotificationRead
 from app.models.jadwal_bansos import JadwalBansos
+from app.models.app_setting import AppSetting
+from app.models.admin_login_session import AdminLoginSession
 
 __all__ = [
     "User",
@@ -20,4 +22,6 @@ __all__ = [
     "NotificationHistory",
     "NotificationRead",
     "JadwalBansos",
+    "AppSetting",
+    "AdminLoginSession",
 ]

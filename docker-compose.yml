@@ -59,11 +59,16 @@ services:
       FIREBASE_SERVICE_ACCOUNT_JSON: ${FIREBASE_SERVICE_ACCOUNT_JSON:-}
       FIREBASE_SERVICE_ACCOUNT: ${FIREBASE_SERVICE_ACCOUNT:-}
       CORS_ORIGINS: "${CORS_ORIGINS:-http://localhost,http://localhost:80,http://localhost:3000,http://localhost:5173,http://localhost:4173,http://127.0.0.1,http://127.0.0.1:80,http://127.0.0.1:3000,http://127.0.0.1:5173,http://127.0.0.1:4173,http://frontend}"
+      BACKUP_DIRECTORY: /var/lib/sibansos/backups
+      BACKUP_KEY_PATH: /var/lib/sibansos/key/backup.key
+      ENABLE_AUTOMATIC_BACKUPS: "true"
     ports:
       - "8000:8000"
     volumes:
       - ./backend:/app
       - ./secrets:/app/secrets:ro
+      - ./backups:/var/lib/sibansos/backups
+      - backup_key:/var/lib/sibansos/key
     depends_on:
       db:
         condition: service_healthy
@@ -95,6 +100,7 @@ services:
 
 volumes:
   mysql_data:
+  backup_key:
 
 networks:
   sibansos_network:

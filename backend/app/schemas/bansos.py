@@ -1,6 +1,6 @@
 from typing import Dict, List, Literal, Optional
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, field_validator, ConfigDict
 
 
 class DataBansosCreate(BaseModel):
@@ -15,13 +15,17 @@ class DataBansosCreate(BaseModel):
   rw: str = Field(min_length=1, max_length=10)
   desil: Optional[int] = Field(ge=1, le=10, default=None)
 
+  @field_validator("no_kk", mode="before")
+  @classmethod
+  def normalize_empty_no_kk(cls, value):
+    return None if value == "" else value
+
 
 class DataBansosResponse(DataBansosCreate):
   id_bansos: int
   is_active: bool = True
 
-  class Config:
-    from_attributes = True
+  model_config = ConfigDict(from_attributes=True)
 
 
 class DataBansosPublicResponse(DataBansosResponse):
@@ -37,8 +41,7 @@ class DataBansosDirectoryResponse(BaseModel):
   rt: str
   rw: str
 
-  class Config:
-    from_attributes = True
+  model_config = ConfigDict(from_attributes=True)
 
 
 class DataBansosUpdate(BaseModel):

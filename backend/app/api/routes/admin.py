@@ -26,6 +26,7 @@ from app.models.jadwal_bansos import JadwalBansos
 from app.models.pengaduan import PengaduanBansos
 from app.models.user import User
 from app.schemas.admin import (
+    AdminWargaDeactivate,
     AdminWargaCreate,
     AdminWargaUpdate,
     EligibleResidentCreate,
@@ -592,6 +593,76 @@ def reject_warga(
     )
     db.commit()
     return {"status": "success", "message": f"Akun warga {nama} dinonaktifkan dan riwayatnya tetap tersimpan."}
+
+
+_WARGA_DEACTIVATION_REASONS = {
+    "permintaan_warga": "Atas permintaan pemilik akun",
+    "akun_ganda": "Akun ganda yang telah diverifikasi",
+    "data_tidak_valid": "Data identitas/registrasi tidak valid",
+    "keamanan_akun": "Keamanan akun",
+    "lainnya": "Lainnya",
+}
+
+
+@router.put("/warga/{id_user}/deactivate", response_model=UserResponse)
+def deactivate_warga_account(
+    id_user: int,
+    data: AdminWargaDeactivate,
+    db: Session = Depends(get_db),
+    current_admin=Depends(get_current_admin),
+):
+    user = db.query(User).filter(
+        User.id_user == id_user,
+        User.role.in_(["user", "warga"]),
+    ).first()
+    if not user:
+        raise HTTPException(status_code=404, detail="Akun warga tidak ditemukan.")
+    if not user.is_active:
+        raise HTTPException(status_code=409, detail="Akun warga sudah nonaktif.")
+
+    reason = _WARGA_DEACTIVATION_REASONS[data.reason]
+    if data.detail:
+        reason = f"{reason}: {data.detail}"
+
+    user.is_active = False
+    user.deactivation_reason = reason
+    user.deactivated_at = datetime.utcnow()
+    user.deactivated_by = current_admin.get("id_user")
+    db.add(AuditLog(
+        id_user=current_admin.get("id_user"),
+        aktivitas=f"Admin menonaktifkan akun warga ID #{user.id_user}: {reason}",
+    ))
+    db.commit()
+    db.refresh(user)
+    return user
+
+
+@router.put("/warga/{id_user}/activate", response_model=UserResponse)
+def reactivate_warga_account(
+    id_user: int,
+    db: Session = Depends(get_db),
+    current_admin=Depends(get_current_admin),
+):
+    user = db.query(User).filter(
+        User.id_user == id_user,
+        User.role.in_(["user", "warga"]),
+    ).first()
+    if not user:
+        raise HTTPException(status_code=404, detail="Akun warga tidak ditemukan.")
+    if not user.deactivated_at:
+        raise HTTPException(status_code=409, detail="Akun ini tidak dinonaktifkan melalui aksi kelola akun.")
+
+    user.is_active = True
+    user.deactivation_reason = None
+    user.deactivated_at = None
+    user.deactivated_by = None
+    db.add(AuditLog(
+        id_user=current_admin.get("id_user"),
+        aktivitas=f"Admin mengaktifkan kembali akun warga ID #{user.id_user}.",
+    ))
+    db.commit()
+    db.refresh(user)
+    return user
 
 
 # ==========================================

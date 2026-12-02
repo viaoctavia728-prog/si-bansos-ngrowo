@@ -1,7 +1,7 @@
 from datetime import datetime
 from typing import Literal, Optional
 
-from pydantic import BaseModel, Field, field_validator
+from pydantic import BaseModel, Field, field_validator, ConfigDict
 
 
 class PengaduanCreate(BaseModel):
@@ -80,5 +80,4 @@ class PengaduanResponse(BaseModel):
   desil: Optional[int] = None
   created_at: Optional[datetime] = None
 
-  class Config:
-    from_attributes = True
+  model_config = ConfigDict(from_attributes=True)

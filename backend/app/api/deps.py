@@ -30,6 +30,12 @@ def get_current_user(token: str = Depends(oauth2_scheme), db: Session = Depends(
                 detail="Sesi tidak aktif. Silakan masuk kembali.",
                 headers={"WWW-Authenticate": "Bearer"},
             )
+        if user.role == "admin" and payload.get("session_version", 0) != user.session_version:
+            raise HTTPException(
+                status_code=status.HTTP_401_UNAUTHORIZED,
+                detail="Sesi tidak aktif. Silakan masuk kembali.",
+                headers={"WWW-Authenticate": "Bearer"},
+            )
     return payload
 
 

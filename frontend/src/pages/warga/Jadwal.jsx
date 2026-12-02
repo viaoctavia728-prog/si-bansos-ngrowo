@@ -4,8 +4,8 @@ import Footer from '../../components/Footer';
 import WargaSidebar from '../../components/WargaSidebar';
 import WargaMain from '../../components/WargaMain';
 import { jadwalService, notificationService } from '../../services/api';
+import { usePublicSiteSettings } from '../../components/PublicSiteSettingsContext';
 
-const MAPS_LINK = 'https://maps.app.goo.gl/9Qpe14ofwcBaBLRu8';
 const WEEK_DAYS = ['Sen', 'Sel', 'Rab', 'Kam', 'Jum', 'Sab', 'Min'];
 const MONTHS = {
   januari: '01', februari: '02', maret: '03', april: '04', mei: '05', juni: '06',
@@ -36,12 +36,14 @@ function getAnnouncementDetails(notification) {
 }
 
 export default function Jadwal() {
+  const { settings, settingsError } = usePublicSiteSettings();
   const [schedules, setSchedules] = useState([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
   const [displayedMonth, setDisplayedMonth] = useState(() => new Date());
   const [selectedDate, setSelectedDate] = useState('');
   const [latestAnnouncement, setLatestAnnouncement] = useState(null);
+  const mapsLink = `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(settings.office_address)}`;
 
   const loadSchedule = async () => {
     try {
@@ -237,8 +239,8 @@ export default function Jadwal() {
                   </div>
                   <div className="flex flex-col">
                     <span className="text-[11px] text-slate-500 font-medium leading-none">Lokasi Titik Kumpul</span>
-                    <span className="text-[14px] font-bold text-[#0F172A] mt-1">{selectedSchedule.lokasi || (loading ? 'Memuat...' : 'Kantor Lurah Ngrowo, Bojonegoro')}</span>
-                    <span className="text-[12px] text-slate-500 mt-0.5">{latestAnnouncement ? 'Informasi terbaru dari admin desa' : 'Kantor Lurah Ngrowo, Bojonegoro'}</span>
+                    <span className="text-[14px] font-bold text-[#0F172A] mt-1">{selectedSchedule.lokasi || (loading ? 'Memuat...' : settings.office_address)}</span>
+                    <span className="text-[12px] text-slate-500 mt-0.5">{latestAnnouncement ? 'Informasi terbaru dari admin desa' : settings.office_address}</span>
                   </div>
                 </div>
               </div>
@@ -296,7 +298,7 @@ export default function Jadwal() {
             {/* TOMBOL AKSI UTAMA */}
             <div className="flex flex-col gap-2.5 pt-1">
               <a
-                href={MAPS_LINK}
+                href={mapsLink}
                 target="_blank"
                 rel="noopener noreferrer"
                 className="w-full h-12 rounded-xl text-[14px] font-semibold text-white flex items-center justify-center gap-2 active:scale-[0.99] transition-all shadow-sm bg-[#166534]"
@@ -310,18 +312,19 @@ export default function Jadwal() {
             <section className="motion-card rounded-2xl p-4 bg-white flex flex-col gap-3 border border-slate-200 shadow-sm">
               <div className="flex items-center justify-between">
                 <span className="text-[13px] font-bold text-[#0F172A]">Peta Lokasi Penyaluran</span>
-                <a href={MAPS_LINK} target="_blank" rel="noopener noreferrer" className="text-[12px] font-semibold hover:underline flex items-center gap-1 text-[#166534]">
+                <a href={mapsLink} target="_blank" rel="noopener noreferrer" className="text-[12px] font-semibold hover:underline flex items-center gap-1 text-[#166534]">
                   <span>Buka Google Maps</span>
                   <span className="material-symbols-outlined text-[14px]">open_in_new</span>
                 </a>
               </div>
               <iframe
                 title="Peta Kantor Lurah Ngrowo, Bojonegoro"
-                src={`https://www.google.com/maps?q=${encodeURIComponent('Kantor Lurah Ngrowo Bojonegoro')}&output=embed`}
+                src={`https://www.google.com/maps?q=${encodeURIComponent(settings.office_address)}&output=embed`}
                 loading="lazy"
                 referrerPolicy="no-referrer-when-downgrade"
                 className="h-56 w-full rounded-xl border border-slate-200"
               />
+              {settingsError && <p role="alert" className="text-xs font-semibold text-rose-700">Alamat kantor gagal dimuat dari pengaturan desa.</p>}
             </section>
 
             </>

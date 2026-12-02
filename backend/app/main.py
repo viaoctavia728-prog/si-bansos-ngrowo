@@ -1,3 +1,6 @@
+import asyncio
+import os
+from contextlib import asynccontextmanager
 from datetime import datetime, timezone
 
 from fastapi import Depends, FastAPI
@@ -5,7 +8,8 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.staticfiles import StaticFiles
 
 from app.api.deps import get_current_user
-from app.api.routes import admin, auth, bansos, house_validation, notifications, pengaduan, wilayah
+from app.api.routes import admin, auth, backups, bansos, house_validation, notifications, pengaduan, site_settings, wilayah
+from app.core.backup import run_daily_backup_scheduler
 from app.core.config import get_settings
 from app.core.storage import UPLOAD_DIR
 from app.db.init_db import create_tables
@@ -13,10 +17,28 @@ from app.db.init_db import create_tables
 # Buat semua tabel jika belum ada
 create_tables()
 
+
+@asynccontextmanager
+async def lifespan(_app: FastAPI):
+    backup_task = None
+    if os.getenv("ENABLE_AUTOMATIC_BACKUPS", "true").lower() == "true":
+        backup_task = asyncio.create_task(run_daily_backup_scheduler())
+    try:
+        yield
+    finally:
+        if backup_task:
+            backup_task.cancel()
+            try:
+                await backup_task
+            except asyncio.CancelledError:
+                pass
+
+
 app = FastAPI(
     title="SI-BANSOS NGROWO API",
     description="Backend API Sistem Informasi Transparansi & Pengaduan Bansos Desa Ngrowo",
     version="2.0.0",
+    lifespan=lifespan,
 )
 
 # CORS Middleware agar frontend React/Vite dapat terhubung
@@ -49,6 +71,8 @@ app.include_router(notifications.router, prefix="/api/notifications", tags=["Not
 
 app.include_router(wilayah.router, prefix="/wilayah", tags=["Wilayah"])
 app.include_router(wilayah.router, prefix="/api/wilayah", tags=["Wilayah API"])
+app.include_router(site_settings.router, prefix="/settings", tags=["Pengaturan Desa"])
+app.include_router(backups.router, prefix="/admin/backups", tags=["Cadangan Data"])
 
 UPLOAD_DIR.mkdir(parents=True, exist_ok=True)
 app.mount("/uploads", StaticFiles(directory=UPLOAD_DIR), name="uploads")

@@ -49,3 +49,5 @@ Thumbs.db
 /uploads/
 backend/uploads/*
 !backend/uploads/.gitkeep
+backend/.backup-key
+backups/

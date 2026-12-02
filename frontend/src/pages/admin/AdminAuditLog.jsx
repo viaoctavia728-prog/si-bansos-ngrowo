@@ -146,9 +146,6 @@ export default function AdminAuditLog() {
           <h2 className="text-xl sm:text-2xl font-black text-slate-900 tracking-tight">
             Catatan Rekam Jejak (Audit Log)
           </h2>
-          <p className="text-xs sm:text-sm text-slate-500 mt-1">
-            Filter 500 aktivitas terbaru berdasarkan kata kunci, kategori, dan tanggal. Log tidak dapat diedit atau dihapus agar integritas rekam jejak terjaga.
-          </p>
         </div>
         <div className="flex items-center gap-2">
           <button type="button" onClick={handleExportExcelPreview} disabled={!filteredLogs.length} className="inline-flex items-center gap-2 rounded-xl border border-emerald-200 bg-emerald-50 px-4 py-2.5 text-xs sm:text-sm font-semibold text-emerald-800 hover:bg-emerald-100 disabled:opacity-50">

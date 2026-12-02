@@ -3,6 +3,7 @@ import { createPortal } from 'react-dom';
 import { useOutletContext } from 'react-router-dom';
 import { adminService } from '../../services/admin/adminApi';
 import AdminEligibleResidents from './AdminEligibleResidents';
+import AdminDataExportActions from '../../components/admin/AdminDataExportActions';
 
 const DESIL_OPTIONS = [
   { value: 1, label: 'Desil 1 - Sangat Miskin (0 - 10%)' },
@@ -17,6 +18,14 @@ const DESIL_OPTIONS = [
   { value: 10, label: 'Desil 10 - Sangat Mampu (91 - 100%)' },
 ];
 
+const DEACTIVATION_REASONS = [
+  { value: 'permintaan_warga', label: 'Atas permintaan pemilik akun' },
+  { value: 'akun_ganda', label: 'Akun ganda yang telah diverifikasi' },
+  { value: 'data_tidak_valid', label: 'Data identitas/registrasi tidak valid' },
+  { value: 'keamanan_akun', label: 'Keamanan akun' },
+  { value: 'lainnya', label: 'Lainnya' },
+];
+
 export default function AdminWarga() {
   const { globalSearch } = useOutletContext() || {};
   const [wargaList, setWargaList] = useState([]);
@@ -29,6 +38,11 @@ export default function AdminWarga() {
   const [filterVerified, setFilterVerified] = useState('all');
   const [actionLoadingId, setActionLoadingId] = useState(null);
   const [feedback, setFeedback] = useState(null);
+  const [deactivatingWarga, setDeactivatingWarga] = useState(null);
+  const [deactivationReason, setDeactivationReason] = useState('');
+  const [deactivationDetail, setDeactivationDetail] = useState('');
+  const [deactivationError, setDeactivationError] = useState('');
+  const [savingDeactivation, setSavingDeactivation] = useState(false);
 
   // Modal Tambah Warga
   const [isCreateOpen, setIsCreateOpen] = useState(false);
@@ -45,12 +59,14 @@ export default function AdminWarga() {
   });
   const [createErrors, setCreateErrors] = useState({});
   const [savingCreate, setSavingCreate] = useState(false);
+  const [createPasswordOpen, setCreatePasswordOpen] = useState(false);
 
   // Modal Edit Warga
   const [editingWarga, setEditingWarga] = useState(null);
   const [wargaForm, setWargaForm] = useState({});
   const [editErrors, setEditErrors] = useState({});
   const [savingWarga, setSavingWarga] = useState(false);
+  const [editPasswordOpen, setEditPasswordOpen] = useState(false);
   const [activeTab, setActiveTab] = useState('accounts');
 
   const loadWarga = async () => {
@@ -149,6 +165,69 @@ export default function AdminWarga() {
         ? `Endpoint penolakan warga tidak ditemukan di server (404 Not Found). Pastikan backend aktif.`
         : (err.message || 'Gagal menolak pendaftaran.');
       setFeedback({ type: 'error', message: msg });
+    } finally {
+      setActionLoadingId(null);
+    }
+  };
+
+  const openDeactivateWarga = (person) => {
+    setDeactivatingWarga(person);
+    setDeactivationReason('');
+    setDeactivationDetail('');
+    setDeactivationError('');
+  };
+
+  const closeDeactivateWarga = () => {
+    if (savingDeactivation) return;
+    setDeactivatingWarga(null);
+    setDeactivationReason('');
+    setDeactivationDetail('');
+    setDeactivationError('');
+  };
+
+  const handleDeactivateWarga = async (event) => {
+    event.preventDefault();
+    if (!deactivatingWarga) return;
+    const detail = deactivationDetail.trim();
+    if (deactivationReason === 'lainnya' && !detail) {
+      setDeactivationError('Keterangan wajib diisi untuk alasan lainnya.');
+      return;
+    }
+
+    try {
+      setSavingDeactivation(true);
+      setDeactivationError('');
+      setFeedback(null);
+      await adminService.deactivateWarga(deactivatingWarga.id_user, {
+        reason: deactivationReason,
+        detail: detail || null,
+      });
+      setDeactivatingWarga(null);
+      setFeedback({
+        type: 'success',
+        message: `Akun ${deactivatingWarga.nama_lengkap} dinonaktifkan. Data bansos dan riwayat tetap tersimpan.`,
+      });
+      await loadWarga();
+    } catch (requestError) {
+      setDeactivationError(requestError.message || 'Akun warga gagal dinonaktifkan.');
+    } finally {
+      setSavingDeactivation(false);
+    }
+  };
+
+  const handleReactivateWarga = async (person) => {
+    if (!window.confirm(`Aktifkan kembali akun ${person.nama_lengkap}? Status verifikasi dan data bansos tidak diubah.`)) return;
+    try {
+      setActionLoadingId(person.id_user);
+      setFeedback(null);
+      await adminService.activateWarga(person.id_user);
+      setFeedback({
+        type: 'success',
+        message: `Akun ${person.nama_lengkap} berhasil diaktifkan kembali. Status verifikasi dan data bansos tidak diubah.`,
+      });
+      await loadWarga();
+    } catch (requestError) {
+      setFeedback({ type: 'error', message: requestError.message || 'Akun warga gagal diaktifkan kembali.' });
     } finally {
       setActionLoadingId(null);
     }
@@ -267,6 +346,7 @@ export default function AdminWarga() {
       password: '',
     });
     setCreateErrors({});
+    setCreatePasswordOpen(false);
     setModalError('');
     setIsCreateOpen(true);
   };
@@ -274,6 +354,7 @@ export default function AdminWarga() {
   const closeCreateWarga = () => {
     setIsCreateOpen(false);
     setCreateErrors({});
+    setCreatePasswordOpen(false);
     setModalError('');
   };
 
@@ -282,6 +363,7 @@ export default function AdminWarga() {
     const errors = validateCreateForm();
     if (Object.keys(errors).length > 0) {
       setCreateErrors(errors);
+      if (errors.password) setCreatePasswordOpen(true);
       setModalError(Object.values(errors).join(' • '));
       return;
     }
@@ -334,6 +416,7 @@ export default function AdminWarga() {
       confirm_password: '',
     });
     setEditErrors({});
+    setEditPasswordOpen(false);
     setModalError('');
   };
 
@@ -341,6 +424,7 @@ export default function AdminWarga() {
     setEditingWarga(null);
     setWargaForm({});
     setEditErrors({});
+    setEditPasswordOpen(false);
     setModalError('');
   };
 
@@ -351,6 +435,7 @@ export default function AdminWarga() {
     const errors = validateEditForm();
     if (Object.keys(errors).length > 0) {
       setEditErrors(errors);
+      if (errors.password || errors.confirm_password) setEditPasswordOpen(true);
       setModalError(Object.values(errors).join(' • '));
       return;
     }
@@ -431,7 +516,26 @@ export default function AdminWarga() {
             Data kependudukan warga Desa Ngrowo yang terdaftar dalam sistem verifikasi bansos.
           </p>
         </div>
-        <div className="flex items-center gap-2 self-start sm:self-auto">
+        <div className="flex flex-wrap items-center gap-2 self-start sm:self-auto sm:justify-end">
+          <AdminDataExportActions
+            title="Rekap Akun Warga"
+            filename="rekap-akun-warga"
+            headers={['Nama Lengkap', 'NIK', 'No. KK', 'Username', 'No. HP', 'RT', 'RW', 'Desil', 'Status Akun']}
+            rows={filteredWarga.map((person) => [
+              person.nama_lengkap,
+              person.nik,
+              person.no_kk,
+              person.username,
+              person.no_hp,
+              person.rt,
+              person.rw,
+              person.desil ?? 4,
+              person.is_active
+                ? (person.is_ngrowo_resident && person.is_verified ? 'Terverifikasi' : 'Perlu verifikasi')
+                : 'Nonaktif / Diarsipkan',
+            ])}
+            disabled={loading}
+          />
           <button
             type="button"
             onClick={loadWarga}
@@ -548,7 +652,7 @@ export default function AdminWarga() {
               <option value="all">Semua Status</option>
               <option value="verified">Terverifikasi</option>
               <option value="pending">Perlu Verifikasi</option>
-              <option value="archived">Diarsipkan / Ditolak</option>
+              <option value="archived">Nonaktif / Diarsipkan / Ditolak</option>
             </select>
 
             {(search || filterRt || filterRw || filterVerified !== 'all') && (
@@ -593,7 +697,7 @@ export default function AdminWarga() {
                   <th className="px-5 py-3.5">Wilayah &amp; Desil</th>
                   <th className="px-5 py-3.5 text-center">Status</th>
                   <th className="px-5 py-3.5">Terdaftar</th>
-                  <th className="px-5 py-3.5 text-center">Aksi</th>
+                  <th className="min-w-[150px] px-4 py-3.5 text-right">Aksi</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-100 bg-white">
@@ -635,7 +739,15 @@ export default function AdminWarga() {
                       </td>
 
                       <td className="px-5 py-4 text-center whitespace-nowrap">
-                        {isVerified && person.is_active ? (
+                        {person.deactivated_at ? (
+                          <span
+                            title={`Alasan: ${person.deactivation_reason || 'Tidak tersedia'}`}
+                            className="inline-flex items-center gap-1 rounded-full border border-rose-200 bg-rose-50 px-2.5 py-1 text-[10px] font-bold text-rose-700"
+                          >
+                            <span className="material-symbols-outlined text-[13px]">person_off</span>
+                            Akun Nonaktif
+                          </span>
+                        ) : isVerified && person.is_active ? (
                           <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-[10px] font-bold bg-emerald-50 text-[#166534] border border-emerald-200">
                             <span className="material-symbols-outlined text-[13px]">verified</span>
                             Penduduk Ngrowo
@@ -657,15 +769,28 @@ export default function AdminWarga() {
                         {person.created_at ? new Date(person.created_at).toLocaleDateString('id-ID') : '-'}
                       </td>
 
-                      <td className="px-5 py-4 text-center whitespace-nowrap">
-                        <div className="flex flex-wrap items-center justify-center gap-1.5">
-                          {!isVerified && person.is_active ? (
+                      <td className="min-w-[150px] px-4 py-3 whitespace-nowrap">
+                        <div className="ml-auto flex w-[118px] flex-col items-stretch gap-1.5">
+                          {person.deactivated_at ? (
+                            <button
+                              type="button"
+                              onClick={() => handleReactivateWarga(person)}
+                              disabled={actionLoadingId === person.id_user}
+                              className="inline-flex min-h-8 items-center justify-center gap-1 rounded-lg border border-emerald-200 bg-emerald-50 px-2 text-[11px] font-bold text-emerald-800 hover:bg-emerald-100 disabled:opacity-50"
+                              title="Aktifkan kembali akun"
+                            >
+                              <span className={`material-symbols-outlined text-sm ${actionLoadingId === person.id_user ? 'animate-spin' : ''}`}>
+                                {actionLoadingId === person.id_user ? 'progress_activity' : 'restore'}
+                              </span>
+                              Aktifkan kembali
+                            </button>
+                          ) : !isVerified && person.is_active ? (
                             <>
                             <button
                               type="button"
                               onClick={() => handleApprove(person.id_user, person.nama_lengkap)}
                               disabled={actionLoadingId === person.id_user}
-                              className="px-2.5 py-1 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-[11px] transition-colors disabled:opacity-50"
+                              className="min-h-8 rounded-lg bg-emerald-600 px-2 py-1 text-[11px] font-bold text-white transition-colors hover:bg-emerald-700 disabled:opacity-50"
                               title="Setujui verifikasi"
                             >
                               Verifikasi
@@ -674,7 +799,7 @@ export default function AdminWarga() {
                               type="button"
                               onClick={() => handleReject(person.id_user, person.nama_lengkap)}
                               disabled={actionLoadingId === person.id_user}
-                              className="px-2.5 py-1 rounded-lg bg-rose-50 hover:bg-rose-100 text-rose-700 font-bold text-[11px] border border-rose-200 transition-colors disabled:opacity-50"
+                              className="min-h-8 rounded-lg border border-rose-200 bg-rose-50 px-2 py-1 text-[11px] font-bold text-rose-700 transition-colors hover:bg-rose-100 disabled:opacity-50"
                               title="Arsipkan pendaftaran"
                             >
                               Arsipkan
@@ -685,15 +810,27 @@ export default function AdminWarga() {
                               type="button"
                               onClick={() => handleApprove(person.id_user, person.nama_lengkap)}
                               disabled={actionLoadingId === person.id_user}
-                              className="px-2.5 py-1 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-[11px] disabled:opacity-50"
+                              className="min-h-8 rounded-lg bg-emerald-600 px-2 py-1 text-[11px] font-bold text-white hover:bg-emerald-700 disabled:opacity-50"
                             >
                               Aktifkan &amp; verifikasi
                             </button>
-                          ) : <span className="text-[11px] text-emerald-800 font-semibold mr-1">Terverifikasi</span>}
+                          ) : null}
+                          {person.is_active && (
+                            <button
+                              type="button"
+                              onClick={() => openDeactivateWarga(person)}
+                              disabled={actionLoadingId === person.id_user}
+                              className="inline-flex min-h-8 items-center justify-center gap-1 rounded-lg border border-rose-200 bg-white px-2 py-1 text-[11px] font-bold text-rose-700 hover:bg-rose-50 disabled:opacity-50"
+                              title="Nonaktifkan akun dengan alasan"
+                            >
+                              <span className="material-symbols-outlined text-sm">person_off</span>
+                              Nonaktifkan
+                            </button>
+                          )}
                           <button
                             type="button"
                             onClick={() => openEditWarga(person)}
-                            className="inline-flex items-center gap-1 rounded-lg border border-slate-200 bg-white px-2.5 py-1 text-[11px] font-bold text-slate-700 hover:bg-slate-50"
+                            className="inline-flex min-h-8 items-center justify-center gap-1 rounded-lg border border-slate-200 bg-white px-2 py-1 text-[11px] font-bold text-slate-700 hover:bg-slate-50"
                             title="Edit data warga"
                           >
                             <span className="material-symbols-outlined text-sm">edit</span>Edit
@@ -913,38 +1050,61 @@ export default function AdminWarga() {
                 />
               </label>
 
-              <div className="rounded-xl border border-slate-200 bg-slate-50 p-3">
-                <p className="text-sm font-bold text-slate-800">Password akun (opsional)</p>
-                <p className="mt-1 text-xs text-slate-500">
-                  Jika dikosongkan, password awal akan otomatis dibuatkan berupa{' '}
-                  <span className="font-mono font-semibold text-slate-700">Ngrowo[4 digit NIK]!</span>.
-                </p>
-                <div className="mt-2">
-                  <label className="block text-xs font-semibold text-slate-700">
-                    Password akun
-                    <input
-                      type="password"
-                      minLength={6}
-                      maxLength={72}
-                      autoComplete="new-password"
-                      placeholder="Minimal 6 karakter"
-                      value={createForm.password}
-                      onChange={(e) => {
-                        setCreateForm((prev) => ({ ...prev, password: e.target.value }));
-                        if (createErrors.password) setCreateErrors((prev) => ({ ...prev, password: null }));
-                      }}
-                      className={`gov-input mt-1 transition-colors ${
-                        createErrors.password ? 'border-rose-400 bg-rose-50/20 focus:border-rose-500 focus:ring-rose-200' : ''
-                      }`}
-                    />
-                    {createErrors.password && (
-                      <p className="mt-1 text-[11px] text-rose-600 font-semibold flex items-center gap-1">
-                        <span className="material-symbols-outlined text-[13px]">error</span>
-                        {createErrors.password}
-                      </p>
-                    )}
-                  </label>
-                </div>
+              <div className="rounded-xl border border-slate-200 bg-slate-50">
+                <button
+                  type="button"
+                  onClick={() => {
+                    if (createPasswordOpen) {
+                      setCreateForm((prev) => ({ ...prev, password: '' }));
+                      setCreateErrors((prev) => ({ ...prev, password: null }));
+                    }
+                    setCreatePasswordOpen((current) => !current);
+                  }}
+                  aria-expanded={createPasswordOpen}
+                  aria-controls="create-warga-password"
+                  disabled={savingCreate}
+                  className="flex min-h-12 w-full items-center gap-2 rounded-xl px-3 py-2 text-left hover:bg-slate-100 disabled:opacity-60"
+                >
+                  <span className="material-symbols-outlined text-[18px] text-emerald-800">lock</span>
+                  <span className="text-sm font-bold text-slate-800">Atur password awal</span>
+                  <span className="ml-auto text-[11px] text-slate-500">
+                    {createPasswordOpen ? 'Opsional' : 'Gunakan password otomatis'}
+                  </span>
+                  <span className="material-symbols-outlined text-[18px] text-slate-400">
+                    {createPasswordOpen ? 'expand_less' : 'expand_more'}
+                  </span>
+                </button>
+                {createPasswordOpen && (
+                  <div id="create-warga-password" className="border-t border-slate-200 p-3">
+                    <p className="mb-2 text-xs text-slate-500">
+                      Jika dikosongkan, password awal akan dibuat otomatis.
+                    </p>
+                    <label className="block text-xs font-semibold text-slate-700">
+                      Password khusus (opsional)
+                      <input
+                        type="password"
+                        minLength={6}
+                        maxLength={72}
+                        autoComplete="new-password"
+                        placeholder="Minimal 6 karakter"
+                        value={createForm.password}
+                        onChange={(e) => {
+                          setCreateForm((prev) => ({ ...prev, password: e.target.value }));
+                          if (createErrors.password) setCreateErrors((prev) => ({ ...prev, password: null }));
+                        }}
+                        className={`gov-input mt-1 transition-colors ${
+                          createErrors.password ? 'border-rose-400 bg-rose-50/20 focus:border-rose-500 focus:ring-rose-200' : ''
+                        }`}
+                      />
+                      {createErrors.password && (
+                        <p className="mt-1 text-[11px] text-rose-600 font-semibold flex items-center gap-1">
+                          <span className="material-symbols-outlined text-[13px]">error</span>
+                          {createErrors.password}
+                        </p>
+                      )}
+                    </label>
+                  </div>
+                )}
               </div>
 
               <div className="flex justify-end gap-2 border-t border-slate-100 pt-4">
@@ -1142,59 +1302,85 @@ export default function AdminWarga() {
                 />
               </label>
 
-              <div className="rounded-xl border border-slate-200 bg-slate-50 p-3">
-                <p className="text-sm font-bold text-slate-800">Ganti password (opsional)</p>
-                <p className="mt-1 text-xs text-slate-500">Kosongkan kedua kolom jika password tidak ingin diubah.</p>
-                <div className="mt-3 grid gap-3 sm:grid-cols-2">
-                  <label className="block text-xs font-semibold text-slate-700">
-                    Password baru
-                    <input
-                      type="password"
-                      minLength={6}
-                      maxLength={72}
-                      autoComplete="new-password"
-                      value={wargaForm.password || ''}
-                      onChange={(event) => {
-                        setWargaForm((prev) => ({ ...prev, password: event.target.value }));
-                        if (editErrors.password) setEditErrors((prev) => ({ ...prev, password: null }));
-                      }}
-                      className={`gov-input mt-1 transition-colors ${
-                        editErrors.password ? 'border-rose-400 bg-rose-50/20 focus:border-rose-500 focus:ring-rose-200' : ''
-                      }`}
-                      placeholder="Minimal 6 karakter"
-                    />
-                    {editErrors.password && (
-                      <p className="mt-1 text-[11px] text-rose-600 font-semibold flex items-center gap-1">
-                        <span className="material-symbols-outlined text-[13px]">error</span>
-                        {editErrors.password}
-                      </p>
-                    )}
-                  </label>
-                  <label className="block text-xs font-semibold text-slate-700">
-                    Konfirmasi password
-                    <input
-                      type="password"
-                      minLength={6}
-                      maxLength={72}
-                      autoComplete="new-password"
-                      value={wargaForm.confirm_password || ''}
-                      onChange={(event) => {
-                        setWargaForm((prev) => ({ ...prev, confirm_password: event.target.value }));
-                        if (editErrors.confirm_password) setEditErrors((prev) => ({ ...prev, confirm_password: null }));
-                      }}
-                      className={`gov-input mt-1 transition-colors ${
-                        editErrors.confirm_password ? 'border-rose-400 bg-rose-50/20 focus:border-rose-500 focus:ring-rose-200' : ''
-                      }`}
-                      placeholder="Ulangi password baru"
-                    />
-                    {editErrors.confirm_password && (
-                      <p className="mt-1 text-[11px] text-rose-600 font-semibold flex items-center gap-1">
-                        <span className="material-symbols-outlined text-[13px]">error</span>
-                        {editErrors.confirm_password}
-                      </p>
-                    )}
-                  </label>
-                </div>
+              <div className="rounded-xl border border-slate-200 bg-slate-50">
+                <button
+                  type="button"
+                  onClick={() => {
+                    if (editPasswordOpen) {
+                      setWargaForm((prev) => ({ ...prev, password: '', confirm_password: '' }));
+                      setEditErrors((prev) => ({ ...prev, password: null, confirm_password: null }));
+                    }
+                    setEditPasswordOpen((current) => !current);
+                  }}
+                  aria-expanded={editPasswordOpen}
+                  aria-controls="edit-warga-password"
+                  disabled={savingWarga}
+                  className="flex min-h-12 w-full items-center gap-2 rounded-xl px-3 py-2 text-left hover:bg-slate-100 disabled:opacity-60"
+                >
+                  <span className="material-symbols-outlined text-[18px] text-emerald-800">lock</span>
+                  <span className="text-sm font-bold text-slate-800">Ganti password</span>
+                  <span className="ml-auto text-[11px] text-slate-500">
+                    {editPasswordOpen ? 'Kosongkan jika batal' : 'Opsional'}
+                  </span>
+                  <span className="material-symbols-outlined text-[18px] text-slate-400">
+                    {editPasswordOpen ? 'expand_less' : 'expand_more'}
+                  </span>
+                </button>
+                {editPasswordOpen && (
+                  <div id="edit-warga-password" className="border-t border-slate-200 p-3">
+                    <p className="mb-3 text-xs text-slate-500">Isi kedua kolom hanya jika password ingin diubah.</p>
+                    <div className="grid gap-3 sm:grid-cols-2">
+                      <label className="block text-xs font-semibold text-slate-700">
+                        Password baru
+                        <input
+                          type="password"
+                          minLength={6}
+                          maxLength={72}
+                          autoComplete="new-password"
+                          value={wargaForm.password || ''}
+                          onChange={(event) => {
+                            setWargaForm((prev) => ({ ...prev, password: event.target.value }));
+                            if (editErrors.password) setEditErrors((prev) => ({ ...prev, password: null }));
+                          }}
+                          className={`gov-input mt-1 transition-colors ${
+                            editErrors.password ? 'border-rose-400 bg-rose-50/20 focus:border-rose-500 focus:ring-rose-200' : ''
+                          }`}
+                          placeholder="Minimal 6 karakter"
+                        />
+                        {editErrors.password && (
+                          <p className="mt-1 text-[11px] text-rose-600 font-semibold flex items-center gap-1">
+                            <span className="material-symbols-outlined text-[13px]">error</span>
+                            {editErrors.password}
+                          </p>
+                        )}
+                      </label>
+                      <label className="block text-xs font-semibold text-slate-700">
+                        Konfirmasi password
+                        <input
+                          type="password"
+                          minLength={6}
+                          maxLength={72}
+                          autoComplete="new-password"
+                          value={wargaForm.confirm_password || ''}
+                          onChange={(event) => {
+                            setWargaForm((prev) => ({ ...prev, confirm_password: event.target.value }));
+                            if (editErrors.confirm_password) setEditErrors((prev) => ({ ...prev, confirm_password: null }));
+                          }}
+                          className={`gov-input mt-1 transition-colors ${
+                            editErrors.confirm_password ? 'border-rose-400 bg-rose-50/20 focus:border-rose-500 focus:ring-rose-200' : ''
+                          }`}
+                          placeholder="Ulangi password baru"
+                        />
+                        {editErrors.confirm_password && (
+                          <p className="mt-1 text-[11px] text-rose-600 font-semibold flex items-center gap-1">
+                            <span className="material-symbols-outlined text-[13px]">error</span>
+                            {editErrors.confirm_password}
+                          </p>
+                        )}
+                      </label>
+                    </div>
+                  </div>
+                )}
               </div>
 
               <div className="flex justify-end gap-2 border-t border-slate-100 pt-4">
@@ -1214,6 +1400,111 @@ export default function AdminWarga() {
                     {savingWarga ? 'progress_activity' : 'save'}
                   </span>
                   {savingWarga ? 'Menyimpan...' : 'Simpan perubahan'}
+                </button>
+              </div>
+            </form>
+          </section>
+        </div>,
+        document.body
+      )}
+
+      {deactivatingWarga && createPortal(
+        <div
+          className="modal-backdrop"
+          onMouseDown={(event) => {
+            if (event.target === event.currentTarget) closeDeactivateWarga();
+          }}
+        >
+          <section
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="deactivate-warga-title"
+            className="modal-panel motion-modal max-w-md"
+          >
+            <div className="mb-5 flex items-start justify-between gap-4">
+              <div>
+                <p className="text-[10px] font-bold uppercase tracking-[0.15em] text-rose-700">
+                  AKSI AKUN WARGA
+                </p>
+                <h3 id="deactivate-warga-title" className="mt-1 text-lg font-extrabold text-slate-900">
+                  Nonaktifkan akun
+                </h3>
+              </div>
+              <button
+                type="button"
+                onClick={closeDeactivateWarga}
+                disabled={savingDeactivation}
+                className="flex h-9 w-9 items-center justify-center rounded-full bg-slate-100 text-slate-500 hover:bg-slate-200 disabled:opacity-50"
+                aria-label="Tutup konfirmasi"
+              >
+                <span className="material-symbols-outlined">close</span>
+              </button>
+            </div>
+
+            <p className="mb-4 text-sm text-slate-600">
+              Akun <span className="font-bold text-slate-900">{deactivatingWarga.nama_lengkap}</span> tidak dapat
+              digunakan untuk masuk sampai diaktifkan kembali. Data bansos dan riwayat warga tidak dihapus atau diubah.
+            </p>
+
+            {deactivationError && (
+              <div role="alert" className="mb-4 rounded-lg border border-rose-200 bg-rose-50 p-3 text-xs font-medium text-rose-800">
+                {deactivationError}
+              </div>
+            )}
+
+            <form onSubmit={handleDeactivateWarga} className="space-y-4">
+              <label className="block text-xs font-semibold text-slate-700">
+                Alasan menonaktifkan <span className="text-rose-500">*</span>
+                <select
+                  required
+                  value={deactivationReason}
+                  onChange={(event) => {
+                    setDeactivationReason(event.target.value);
+                    setDeactivationError('');
+                  }}
+                  className="gov-input mt-1"
+                >
+                  <option value="" disabled>Pilih alasan</option>
+                  {DEACTIVATION_REASONS.map((reason) => (
+                    <option key={reason.value} value={reason.value}>{reason.label}</option>
+                  ))}
+                </select>
+              </label>
+
+              <label className="block text-xs font-semibold text-slate-700">
+                Keterangan {deactivationReason === 'lainnya' ? <span className="text-rose-500">*</span> : '(opsional)'}
+                <textarea
+                  rows={3}
+                  maxLength={120}
+                  required={deactivationReason === 'lainnya'}
+                  value={deactivationDetail}
+                  onChange={(event) => {
+                    setDeactivationDetail(event.target.value);
+                    setDeactivationError('');
+                  }}
+                  placeholder={deactivationReason === 'lainnya' ? 'Jelaskan alasan penonaktifan' : 'Tambahkan catatan jika diperlukan'}
+                  className="mt-1 w-full rounded-xl border border-slate-300 p-3 text-sm focus:border-emerald-700 focus:outline-none focus:ring-2 focus:ring-emerald-700/15"
+                />
+              </label>
+
+              <div className="flex justify-end gap-2 border-t border-slate-100 pt-4">
+                <button
+                  type="button"
+                  onClick={closeDeactivateWarga}
+                  disabled={savingDeactivation}
+                  className="gov-btn-outline"
+                >
+                  Batal
+                </button>
+                <button
+                  type="submit"
+                  disabled={savingDeactivation || !deactivationReason}
+                  className="inline-flex min-h-10 items-center gap-2 rounded-xl bg-rose-700 px-4 py-2 text-sm font-bold text-white hover:bg-rose-800 disabled:opacity-50"
+                >
+                  <span className={`material-symbols-outlined text-base ${savingDeactivation ? 'animate-spin' : ''}`}>
+                    {savingDeactivation ? 'progress_activity' : 'person_off'}
+                  </span>
+                  {savingDeactivation ? 'Menyimpan...' : 'Konfirmasi nonaktifkan'}
                 </button>
               </div>
             </form>

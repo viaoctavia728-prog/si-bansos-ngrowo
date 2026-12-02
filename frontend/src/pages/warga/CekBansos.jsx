@@ -91,9 +91,8 @@ export default function CekBansos() {
             
             {/* SEARCH BOX FORM */}
             <div className="gov-card motion-card p-4 sm:p-5">
-              <label htmlFor="input_cari_nik" className="block text-xs sm:text-sm font-bold text-slate-800 mb-1.5 flex items-center justify-between">
+              <label htmlFor="input_cari_nik" className="mb-1.5 block text-xs font-bold text-slate-800 sm:text-sm">
                 <span>Status Bansos dan Desil Akun Anda</span>
-                <span className="rounded-full border border-emerald-200 bg-primary-soft px-2.5 py-0.5 text-[11px] font-semibold text-primary">Database Resmi</span>
               </label>
               <form 
                 onSubmit={(e) => {
@@ -213,17 +212,13 @@ export default function CekBansos() {
                 </div>
 
                 {/* HEADER DAFTAR PROGRAM BANSOS */}
-                <div className="flex items-center justify-between pt-2 px-1">
+                <div className="flex items-center gap-2 px-1 pt-2">
                   <div className="flex items-center gap-2">
                     <h2 className="text-[17px] sm:text-[18px] font-bold text-[#0F172A]">Program Bansos Warga</h2>
                     <span className="bg-emerald-100 text-[#166534] text-[12px] font-bold px-2.5 py-0.5 rounded-full">
                       {dataPenerima.length} Aktif
                     </span>
                   </div>
-                  <span className="text-[12px] font-medium text-[#166534] flex items-center gap-1.5">
-                    <span className="w-2 h-2 rounded-full bg-[#166534] inline-block animate-pulse"></span>
-                    Database MySQL Aktif
-                  </span>
                 </div>
 
                 {/* DAFTAR PROGRAM BANSOS (DYNAMIC DARI DATABASE) */}

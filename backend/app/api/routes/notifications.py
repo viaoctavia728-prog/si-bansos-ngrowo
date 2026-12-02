@@ -274,6 +274,149 @@ def get_notifications(
     ]
 
 
+def _get_active_notifications_for_user(db: Session, user_id: int):
+    dismissed_ids = (
+        db.query(NotificationRead.id_notification)
+        .filter(
+            NotificationRead.id_user == user_id,
+            NotificationRead.dismissed_at.isnot(None),
+        )
+    )
+    return (
+        db.query(NotificationHistory)
+        .filter(or_(NotificationHistory.id_user.is_(None), NotificationHistory.id_user == user_id))
+        .filter(NotificationHistory.is_archived.is_(False))
+        .filter(~NotificationHistory.id_notification.in_(dismissed_ids))
+        .all()
+    )
+
+
+def _get_notification_user_id(current_user: dict):
+    user_id = current_user.get("id_user")
+    if not user_id:
+        raise HTTPException(status_code=401, detail="Token pengguna tidak valid.")
+    return user_id
+
+
+@router.patch("/read-all")
+def mark_all_notifications_read(
+    current_user: dict = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    user_id = _get_notification_user_id(current_user)
+    notifications = _get_active_notifications_for_user(db, user_id)
+    notification_ids = [item.id_notification for item in notifications]
+    read_rows = (
+        db.query(NotificationRead)
+        .filter(
+            NotificationRead.id_user == user_id,
+            NotificationRead.id_notification.in_(notification_ids),
+        )
+        .all()
+    ) if notification_ids else []
+    read_ids = {row.id_notification for row in read_rows}
+    now = datetime.utcnow()
+    newly_read = []
+
+    for notification in notifications:
+        already_read = (
+            notification.id_notification in read_ids
+            or (notification.id_user == user_id and notification.read_at is not None)
+        )
+        if not already_read:
+            newly_read.append(NotificationRead(
+                id_notification=notification.id_notification,
+                id_user=user_id,
+                read_at=now,
+            ))
+
+    if newly_read:
+        db.add_all(newly_read)
+        db.commit()
+    return {"status": "success", "count": len(newly_read)}
+
+
+def _dismiss_notifications(db: Session, user_id: int, notifications):
+    if not notifications:
+        return 0
+
+    notification_ids = [item.id_notification for item in notifications]
+    read_rows = (
+        db.query(NotificationRead)
+        .filter(
+            NotificationRead.id_user == user_id,
+            NotificationRead.id_notification.in_(notification_ids),
+        )
+        .all()
+    )
+    read_by_id = {row.id_notification: row for row in read_rows}
+    now = datetime.utcnow()
+
+    for notification in notifications:
+        read_row = read_by_id.get(notification.id_notification)
+        if read_row:
+            read_row.dismissed_at = read_row.dismissed_at or now
+        else:
+            read_at = (
+                notification.read_at
+                if notification.id_user == user_id and notification.read_at
+                else now
+            )
+            db.add(NotificationRead(
+                id_notification=notification.id_notification,
+                id_user=user_id,
+                read_at=read_at,
+                dismissed_at=now,
+            ))
+
+    db.commit()
+    return len(notifications)
+
+
+@router.delete("/dismiss-read")
+def dismiss_read_notifications(
+    current_user: dict = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    user_id = _get_notification_user_id(current_user)
+    notifications = _get_active_notifications_for_user(db, user_id)
+    notification_ids = [item.id_notification for item in notifications]
+    read_rows = (
+        db.query(NotificationRead)
+        .filter(
+            NotificationRead.id_user == user_id,
+            NotificationRead.id_notification.in_(notification_ids),
+            NotificationRead.read_at.isnot(None),
+            NotificationRead.dismissed_at.is_(None),
+        )
+        .all()
+    ) if notification_ids else []
+    read_ids = {row.id_notification for row in read_rows}
+    read_notifications = [
+        item for item in notifications
+        if item.id_notification in read_ids
+        or (item.id_user == user_id and item.read_at is not None)
+    ]
+    return {
+        "status": "dismissed",
+        "count": _dismiss_notifications(db, user_id, read_notifications),
+    }
+
+
+@router.delete("/dismiss-all")
+def dismiss_all_notifications(
+    current_user: dict = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    user_id = _get_notification_user_id(current_user)
+    count = _dismiss_notifications(
+        db,
+        user_id,
+        _get_active_notifications_for_user(db, user_id),
+    )
+    return {"status": "dismissed", "count": count}
+
+
 @router.delete("/{id_notification}/dismiss")
 def dismiss_notification(
     id_notification: int,

@@ -258,9 +258,6 @@ export default function AdminJadwal() {
           <h2 className="text-xl sm:text-2xl font-black text-slate-900 tracking-tight">
             Manajemen Jadwal &amp; Broadcast Bansos
           </h2>
-          <p className="text-xs sm:text-sm text-slate-500 mt-1 max-w-3xl leading-relaxed">
-            Kelola agenda pembagian bantuan sosial secara dinamis berbasis tanggal berjalan dan informasikan langsung kepada warga Desa Ngrowo.
-          </p>
         </div>
         <div className="flex items-center gap-2.5 self-start md:self-auto">
           <button

@@ -6,7 +6,9 @@ from app.api.routes.admin import (
     create_eligible_resident,
     create_jadwal_bansos,
     create_warga,
+    deactivate_warga_account,
     get_jadwal_bansos,
+    reactivate_warga_account,
     update_eligible_resident,
     update_warga,
 )
@@ -20,11 +22,13 @@ from app.schemas.admin import (
     AdminWargaUpdate,
     EligibleResidentCreate,
     EligibleResidentUpdate,
+    AdminWargaDeactivate,
     JadwalBansosCreate,
 )
 from app.schemas.auth import UserRegister
 from app.db import init_db
 from fastapi import HTTPException
+from pydantic import ValidationError
 
 
 def create_test_session():
@@ -360,4 +364,90 @@ def test_unlisted_registration_waits_for_admin_verification():
         assert user.is_active is True
     finally:
         db.close()
+
+
+def test_admin_can_deactivate_and_reactivate_account_without_changing_benefit_data():
+    db = create_test_session()
+    try:
+        admin = create_user(db, "0000000000000200", role="admin")
+        resident = create_user(
+            db,
+            "3524000000000200",
+            is_ngrowo_resident=True,
+            is_verified=True,
+        )
+        eligible = EligibleResident(
+            nik=resident.nik,
+            nama_lengkap=resident.nama_lengkap,
+            nama_normalized=resident.nama_lengkap.lower(),
+            registered_user_id=resident.id_user,
+            desil=5,
+            is_active=True,
+        )
+        benefit = DataBansos(
+            nik_penerima=resident.nik,
+            nama_penerima=resident.nama_lengkap,
+            jenis_bansos="PKH",
+            periode_tahun=2026,
+            status_penerima="aktif",
+            rt="001",
+            rw="002",
+            desil=5,
+            is_active=True,
+        )
+        db.add_all([eligible, benefit])
+        db.commit()
+        original_benefit_id = benefit.id_bansos
+
+        deactivated = deactivate_warga_account(
+            resident.id_user,
+            AdminWargaDeactivate(
+                reason="keamanan_akun",
+                detail="Aktivitas masuk tidak dikenal",
+            ),
+            db,
+            {"id_user": admin.id_user},
+        )
+
+        db.refresh(resident)
+        db.refresh(eligible)
+        db.refresh(benefit)
+        assert deactivated.is_active is False
+        assert deactivated.deactivation_reason == "Keamanan akun: Aktivitas masuk tidak dikenal"
+        assert deactivated.deactivated_at is not None
+        assert deactivated.deactivated_by == admin.id_user
+        assert resident.is_ngrowo_resident is True
+        assert resident.is_verified is True
+        assert eligible.is_active is True
+        assert benefit.is_active is True
+        assert benefit.id_bansos == original_benefit_id
+        assert "Keamanan akun" in db.query(AuditLog).one().aktivitas
+
+        reactivated = reactivate_warga_account(
+            resident.id_user,
+            db,
+            {"id_user": admin.id_user},
+        )
+
+        db.refresh(eligible)
+        db.refresh(benefit)
+        assert reactivated.is_active is True
+        assert reactivated.deactivation_reason is None
+        assert reactivated.deactivated_at is None
+        assert reactivated.deactivated_by is None
+        assert reactivated.is_ngrowo_resident is True
+        assert reactivated.is_verified is True
+        assert eligible.is_active is True
+        assert benefit.is_active is True
+        assert db.query(AuditLog).count() == 2
+    finally:
+        db.close()
+
+
+def test_other_deactivation_reason_requires_detail():
+    try:
+        AdminWargaDeactivate(reason="lainnya")
+        assert False, "The 'other' reason must require an explanation."
+    except ValidationError:
+        pass
 

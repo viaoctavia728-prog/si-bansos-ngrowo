@@ -3,6 +3,7 @@ import { createPortal } from 'react-dom';
 import { useOutletContext } from 'react-router-dom';
 import { adminService } from '../../services/admin/adminApi';
 import { BANSOS_PROGRAMS } from '../../constants';
+import AdminDataExportActions from '../../components/admin/AdminDataExportActions';
 
 const PROGRAM_OPTIONS = BANSOS_PROGRAMS.filter(({ id }) => id !== 'all');
 const OTHER_PROGRAM = 'Lainnya';
@@ -262,7 +263,24 @@ export default function AdminPenerima() {
             Transparansi daftar penerima PKH, BPNT, dan BLT Dana Desa di lingkungan Kelurahan Ngrowo.
           </p>
         </div>
-        <div className="flex items-center gap-2 self-start sm:self-auto">
+        <div className="flex flex-wrap items-center gap-2 self-start sm:self-auto sm:justify-end">
+          <AdminDataExportActions
+            title="Rekap Data Penerima Bansos"
+            filename="rekap-penerima-bansos"
+            headers={['NIK', 'Nama Penerima', 'No. KK', 'Program Bansos', 'Periode', 'RT', 'RW', 'Desil', 'Status']}
+            rows={filteredPenerima.map((item) => [
+              item.nik_penerima,
+              item.nama_penerima,
+              item.no_kk,
+              item.jenis_bansos,
+              `${item.periode_bulan ? new Date(2000, item.periode_bulan - 1, 1).toLocaleString('id-ID', { month: 'long' }) : ''} ${item.periode_tahun}`.trim(),
+              item.rt,
+              item.rw,
+              item.desil,
+              item.is_active ? item.status_penerima : 'Diarsipkan',
+            ])}
+            disabled={loading}
+          />
           <button type="button" onClick={startCreate} className="gov-btn-primary min-h-10 px-3 text-xs">
             <span className="material-symbols-outlined text-base">person_add</span>Tambah penerima
           </button>

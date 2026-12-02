@@ -1,7 +1,8 @@
-import { useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
 import logoNgrowo from '../images/logo ngrowo.png';
 import { authService } from '../services/auth';
+import { notificationService } from '../services/api';
 import { getAssetUrl } from '../services/apiClient';
 import { useWargaLayout } from './WargaLayoutContext';
 import NotificationDrawer from './NotificationDrawer';
@@ -9,8 +10,36 @@ import NotificationDrawer from './NotificationDrawer';
 export default function Header({ title, eyebrow = 'Layanan Mandiri Desa', backTo, action }) {
   const { collapsed, toggle, setOpenMobile } = useWargaLayout();
   const [notificationDrawerOpen, setNotificationDrawerOpen] = useState(false);
+  const [unreadCount, setUnreadCount] = useState(0);
+  const [notificationCountError, setNotificationCountError] = useState('');
   const user = authService.getCurrentUser();
   const initials = user?.nama_lengkap?.trim().split(/\s+/).slice(0, 2).map((part) => part[0]).join('').toUpperCase() || 'W';
+
+  const updateUnreadCount = useCallback((countOrUpdater) => {
+    setUnreadCount((current) => (
+      typeof countOrUpdater === 'function' ? countOrUpdater(current) : countOrUpdater
+    ));
+    setNotificationCountError('');
+  }, []);
+
+  useEffect(() => {
+    let active = true;
+    notificationService.getNotifications()
+      .then((list) => {
+        if (active) {
+          updateUnreadCount(
+            Array.isArray(list) ? list.filter((item) => !item.is_read && !item.read_at).length : 0,
+          );
+        }
+      })
+      .catch((requestError) => {
+        if (active) setNotificationCountError(requestError.message || 'Jumlah notifikasi gagal dimuat.');
+      });
+
+    return () => {
+      active = false;
+    };
+  }, [updateUnreadCount]);
 
   return (
     <header className="sticky top-0 z-40 border-b border-slate-200 bg-white/95 backdrop-blur">
@@ -64,12 +93,22 @@ export default function Header({ title, eyebrow = 'Layanan Mandiri Desa', backTo
           <button
             type="button"
             onClick={() => setNotificationDrawerOpen(true)}
-            aria-label="Buka pengumuman & notifikasi"
+            aria-label={unreadCount > 0
+              ? `Buka pengumuman & notifikasi, ${unreadCount} belum dibaca`
+              : 'Buka pengumuman & notifikasi'}
             aria-expanded={notificationDrawerOpen}
-            title="Pengumuman & Notifikasi"
-            className="gov-btn-outline h-10 w-10 min-h-10 rounded-full p-0"
+            title={notificationCountError || 'Pengumuman & Notifikasi'}
+            className="gov-btn-outline relative h-10 w-10 min-h-10 rounded-full p-0"
           >
             <span className="material-symbols-outlined text-[22px]">notifications</span>
+            {unreadCount > 0 && (
+              <span
+                aria-hidden="true"
+                className="absolute -right-1 -top-1 flex h-[18px] min-w-[18px] items-center justify-center rounded-full bg-rose-600 px-1 text-[10px] font-bold leading-none text-white ring-2 ring-white"
+              >
+                {unreadCount > 99 ? '99+' : unreadCount}
+              </span>
+            )}
           </button>
           <Link
             to="/profil"
@@ -86,7 +125,11 @@ export default function Header({ title, eyebrow = 'Layanan Mandiri Desa', backTo
           </Link>
         </div>
       </div>
-      <NotificationDrawer open={notificationDrawerOpen} onClose={() => setNotificationDrawerOpen(false)} />
+      <NotificationDrawer
+        open={notificationDrawerOpen}
+        onClose={() => setNotificationDrawerOpen(false)}
+        onUnreadCountChange={updateUnreadCount}
+      />
     </header>
   );
 }

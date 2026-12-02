@@ -27,6 +27,11 @@ class User(Base):
     is_ngrowo_resident = Column(Boolean, default=False)
     is_verified = Column(Boolean, default=False)
     is_active = Column(Boolean, default=True, nullable=False)
+    deactivation_reason = Column(String(255), nullable=True)
+    deactivated_at = Column(DateTime, nullable=True)
+    deactivated_by = Column(Integer, nullable=True)
+    session_version = Column(Integer, default=0, nullable=False)
+    notifikasi_login_baru = Column(Boolean, default=True, nullable=False)
     created_at = Column(DateTime, default=datetime.utcnow)
 
     # Relasi ke tabel Pengaduan & Wilayah

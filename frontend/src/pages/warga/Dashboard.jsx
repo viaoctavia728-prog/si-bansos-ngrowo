@@ -8,10 +8,12 @@ import { authService } from '../../services/auth';
 import { getAssetUrl } from '../../services/apiClient';
 import { bansosService, pengaduanService } from '../../services/api';
 import WelcomeTransition from '../../components/WelcomeTransition';
+import { usePublicSiteSettings } from '../../components/PublicSiteSettingsContext';
 
 export default function Dashboard() {
   const location = useLocation();
   const navigate = useNavigate();
+  const { settings, settingsError } = usePublicSiteSettings();
   const [currentUser, setCurrentUser] = useState(null);
   const [bansosData, setBansosData] = useState([]);
   const [userReports, setUserReports] = useState([]);
@@ -22,6 +24,10 @@ export default function Dashboard() {
   const [dashboardError, setDashboardError] = useState('');
   const [now, setNow] = useState(() => new Date());
   const [showWelcome, setShowWelcome] = useState(false);
+  const contactDigits = (settings.public_contact || '').replace(/\D/g, '');
+  const whatsappNumber = contactDigits.startsWith('0')
+    ? `62${contactDigits.slice(1)}`
+    : contactDigits;
 
   const finishWelcome = useCallback(() => setShowWelcome(false), []);
 
@@ -126,23 +132,23 @@ export default function Dashboard() {
             )}
 
             {/* Hero sambutan & status warga */}
-            <section className="motion-hero relative overflow-hidden rounded-2xl border border-emerald-900 bg-gradient-to-br from-primary-dark via-primary to-primary-hover px-5 py-6 text-white shadow-card sm:px-8 sm:py-8">
-              <div className="motion-orb pointer-events-none absolute -right-10 -top-10 h-48 w-48 rounded-full bg-white/10 blur-2xl" />
-              <div className="motion-orb motion-orb-delay pointer-events-none absolute -bottom-16 right-1/3 h-40 w-40 rounded-full bg-emerald-300/10 blur-2xl" />
+            <section className="motion-hero relative overflow-hidden rounded-2xl border-[3px] border-emerald-800 bg-white px-5 py-6 text-slate-900 shadow-[0_10px_28px_rgba(15,23,42,0.10)] sm:px-8 sm:py-8">
+              <div className="pointer-events-none absolute -right-16 -top-24 h-72 w-72 rounded-full bg-emerald-50/80 blur-2xl" />
+              <div className="pointer-events-none absolute -bottom-20 left-1/3 h-52 w-52 rounded-full bg-amber-50/50 blur-2xl" />
               <div className="relative z-10 flex flex-col gap-5 lg:flex-row lg:items-center lg:justify-between">
                 <div className="min-w-0">
-                  <span className="inline-flex items-center gap-1.5 rounded-full border border-white/25 bg-white/10 px-3 py-1 text-[11px] font-semibold backdrop-blur">
-                    <span className="material-symbols-outlined text-[15px]" style={{ fontVariationSettings: "'FILL' 1" }}>verified</span>
-                    Warga Terverifikasi &middot; RT {currentUser?.rt || '001'} / RW {currentUser?.rw || '001'}
+                  <span className="inline-flex items-center gap-1.5 rounded-full border border-slate-200 bg-slate-50 px-3 py-1 text-[11px] font-semibold text-slate-700">
+                    <span className="material-symbols-outlined text-[15px] text-emerald-700" style={{ fontVariationSettings: "'FILL' 1" }}>verified</span>
+                    Warga Terverifikasi
                   </span>
-                  <h1 className="motion-title mt-3 text-xl font-extrabold leading-tight text-white sm:text-2xl lg:text-3xl">
+                  <h1 className="motion-title mt-3 text-xl font-extrabold leading-tight text-slate-900 sm:text-2xl lg:text-3xl">
                     Halo, {currentUser?.nama_lengkap || 'Warga Ngrowo'}
                   </h1>
-                  <p className="mt-1.5 max-w-2xl text-sm text-emerald-50/90">
+                  <p className="mt-1.5 max-w-2xl text-sm text-slate-600">
                     Selamat datang di portal layanan bantuan sosial Kelurahan Ngrowo. Berikut ringkasan bantuan dan pengaduan Anda.
                   </p>
-                  <p className="mt-3 inline-flex items-center gap-1.5 rounded-md bg-black/15 px-2.5 py-1 text-[11px] font-medium text-emerald-50" aria-live="polite">
-                    <span className="material-symbols-outlined text-[14px]">schedule</span>
+                  <p className="mt-3 inline-flex items-center gap-1.5 rounded-md bg-slate-50 px-2.5 py-1 text-[11px] font-medium text-slate-700" aria-live="polite">
+                    <span className="material-symbols-outlined text-[14px] text-slate-600">schedule</span>
                     {now.toLocaleDateString('id-ID', { weekday: 'long', day: '2-digit', month: 'long', year: 'numeric', timeZone: 'Asia/Jakarta' })} &middot; {now.toLocaleTimeString('id-ID', { hour: '2-digit', minute: '2-digit', timeZone: 'Asia/Jakarta' })} WIB
                   </p>
                 </div>
@@ -281,7 +287,8 @@ export default function Dashboard() {
                                 <span className="font-mono text-xs font-bold text-primary">{report.nomor_tiket}</span>
                                 <span className={`rounded-full px-2 py-0.5 text-[10px] font-bold ${
                                   report.status_laporan === 'selesai' ? 'bg-green-100 text-green-800' :
-                                  report.status_laporan === 'proses' ? 'bg-blue-100 text-blue-800' : 'bg-amber-100 text-amber-800'
+                                  report.status_laporan === 'proses' ? 'bg-blue-100 text-blue-800' :
+                                  report.status_laporan === 'ditolak' ? 'bg-red-100 text-red-800' : 'bg-amber-100 text-amber-800'
                                 }`}>
                                   {report.status_laporan.toUpperCase()}
                                 </span>
@@ -349,19 +356,27 @@ export default function Dashboard() {
                   <div className="flex flex-col gap-3 p-4 sm:p-5">
                     <div className="flex items-center gap-2 text-xs font-semibold text-primary">
                       <span className="h-2 w-2 animate-pulse rounded-full bg-emerald-600" />
-                      Pelayanan hari kerja 08.00&ndash;15.00 WIB
+                      Pelayanan {settings.office_hours}
                     </div>
                     <p className="text-sm leading-relaxed text-slate-600">
                       Butuh bantuan seputar data DTKS atau pencairan bantuan? Hubungi nomor resmi kelurahan.
                     </p>
-                    <a href="tel:085806503734" className="gov-btn-outline w-full">
-                      <span className="material-symbols-outlined text-[18px] text-primary">call</span>
-                      Hubungi Kantor Desa
-                    </a>
-                    <a href="https://wa.me/6285806503734" target="_blank" rel="noopener noreferrer" className="gov-btn-primary w-full">
-                      <span className="material-symbols-outlined text-[18px]">chat</span>
-                      WhatsApp Admin
-                    </a>
+                    {settingsError ? (
+                      <p role="alert" className="rounded-lg bg-rose-50 p-3 text-xs font-semibold text-rose-700">Informasi layanan gagal dimuat. Coba muat ulang halaman.</p>
+                    ) : contactDigits ? (
+                      <>
+                        <a href={`tel:${contactDigits}`} className="gov-btn-outline w-full">
+                          <span className="material-symbols-outlined text-[18px] text-primary">call</span>
+                          Hubungi Kantor Desa
+                        </a>
+                        <a href={`https://wa.me/${whatsappNumber}`} target="_blank" rel="noopener noreferrer" className="gov-btn-primary w-full">
+                          <span className="material-symbols-outlined text-[18px]">chat</span>
+                          WhatsApp Admin
+                        </a>
+                      </>
+                    ) : (
+                      <p className="rounded-lg bg-slate-50 p-3 text-xs text-slate-500">Nomor layanan belum diatur oleh admin desa.</p>
+                    )}
                   </div>
                 </section>
               </div>

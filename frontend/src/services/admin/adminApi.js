@@ -36,6 +36,28 @@ export const adminService = {
     }
   },
 
+  async deactivateWarga(idUser, payload) {
+    try {
+      const response = await adminApiClient.put(`/admin/warga/${idUser}/deactivate`, payload);
+      return response.data;
+    } catch (error) {
+      if (error.status !== 404 && error.status !== 405) throw error;
+      const fallback = await adminApiClient.put(`/api/admin/warga/${idUser}/deactivate`, payload);
+      return fallback.data;
+    }
+  },
+
+  async activateWarga(idUser) {
+    try {
+      const response = await adminApiClient.put(`/admin/warga/${idUser}/activate`);
+      return response.data;
+    } catch (error) {
+      if (error.status !== 404 && error.status !== 405) throw error;
+      const fallback = await adminApiClient.put(`/api/admin/warga/${idUser}/activate`);
+      return fallback.data;
+    }
+  },
+
   async getEligibleResidents() {
     const response = await adminApiClient.get('/admin/warga/eligible');
     return response.data;
@@ -170,13 +192,114 @@ export const adminService = {
   },
 
   async getWilayah() {
-    try {
-      const response = await adminApiClient.get('/wilayah');
-      return response.data;
-    } catch {
-      const fallback = await adminApiClient.get('/api/wilayah');
-      return fallback.data;
-    }
+    const response = await adminApiClient.get('/wilayah/admin');
+    return response.data;
+  },
+
+  async createWilayah(payload) {
+    const response = await adminApiClient.post('/wilayah/admin', payload);
+    return response.data;
+  },
+
+  async updateWilayah(idWilayah, payload) {
+    const response = await adminApiClient.put(`/wilayah/admin/${idWilayah}`, payload);
+    return response.data;
+  },
+
+  async archiveWilayah(idWilayah) {
+    const response = await adminApiClient.delete(`/wilayah/admin/${idWilayah}`);
+    return response.data;
+  },
+
+  async getSiteSettings() {
+    const response = await adminApiClient.get('/settings/admin');
+    return response.data;
+  },
+
+  async updateSiteSettings(payload) {
+    const response = await adminApiClient.put('/settings/admin', payload);
+    return response.data;
+  },
+
+  async updateStaffPortalPin(payload) {
+    const response = await adminApiClient.put('/settings/admin/staff-pin', payload);
+    return response.data;
+  },
+
+  async getBackups() {
+    const response = await adminApiClient.get('/admin/backups');
+    return response.data;
+  },
+
+  async createBackup() {
+    const response = await adminApiClient.post('/admin/backups');
+    return response.data;
+  },
+
+  async downloadBackup(filename) {
+    const response = await adminApiClient.get(`/admin/backups/${encodeURIComponent(filename)}`, {
+      responseType: 'blob',
+    });
+    return response;
+  },
+
+  async restoreBackup({ backup_file, current_password, confirmation }) {
+    const formData = new FormData();
+    formData.append('backup_file', backup_file);
+    formData.append('current_password', current_password);
+    formData.append('confirmation', confirmation);
+    const response = await adminApiClient.post('/admin/backups/restore', formData);
+    return response.data;
+  },
+
+  async getAdminSecurity() {
+    const response = await adminApiClient.get('/auth/admin/security');
+    return response.data;
+  },
+
+  async updateAdminLoginAlert(enabled) {
+    const response = await adminApiClient.patch('/auth/admin/security/login-alert', { enabled });
+    return response.data;
+  },
+
+  async changeAdminPassword(payload) {
+    const response = await adminApiClient.post('/auth/admin/security/password', payload);
+    return response.data;
+  },
+
+  async revokeAdminSessions() {
+    const response = await adminApiClient.post('/auth/admin/security/revoke-sessions');
+    return response.data;
+  },
+
+  async getNotifications() {
+    const response = await adminApiClient.get('/notifications');
+    return response.data;
+  },
+
+  async markAsRead(idNotification) {
+    const response = await adminApiClient.patch(`/notifications/${idNotification}/read`);
+    return response.data;
+  },
+
+  async markAllAsRead() {
+    const response = await adminApiClient.patch('/notifications/read-all');
+    return response.data;
+  },
+
+  async dismissNotification(idNotification) {
+    const response = await adminApiClient.delete(`/notifications/${idNotification}/dismiss`);
+    return response.data;
+  },
+
+  async dismissReadNotifications() {
+    const response = await adminApiClient.delete('/notifications/dismiss-read');
+    return response.data;
+  },
+
+  async dismissAllNotifications() {
+    const response = await adminApiClient.delete('/notifications/dismiss-all');
+    return response.data;
   },
 
   async getJadwal() {

@@ -26,10 +26,20 @@ export default function Pengaduan() {
   const [buktiFoto, setBuktiFoto] = useState(null);
   const [buktiFotoPreview, setBuktiFotoPreview] = useState('');
   const buktiFotoRef = useRef(null);
+  const successTicketRef = useRef(null);
   
   const [isLoading, setIsLoading] = useState(false);
   const [errorMsg, setErrorMsg] = useState('');
   const [createdTicket, setCreatedTicket] = useState(null);
+
+  useEffect(() => {
+    if (!createdTicket) return undefined;
+
+    const frame = requestAnimationFrame(() => {
+      successTicketRef.current?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+    });
+    return () => cancelAnimationFrame(frame);
+  }, [createdTicket]);
 
   useEffect(() => {
     if (!buktiFoto) {
@@ -177,7 +187,12 @@ export default function Pengaduan() {
 
             {/* SUCCESS BANNER DENGAN TIKET RESMI */}
             {createdTicket && (
-              <div className="animate-slide-up flex flex-col gap-3 rounded-2xl border border-emerald-300 bg-emerald-50 p-5 text-emerald-900 shadow-sm">
+              <div
+                ref={successTicketRef}
+                role="status"
+                aria-live="polite"
+                className="animate-slide-up scroll-mt-24 flex flex-col gap-3 rounded-2xl border border-emerald-300 bg-emerald-50 p-5 text-emerald-900 shadow-sm"
+              >
                 <div className="flex items-center gap-2.5">
                   <div className="w-8 h-8 rounded-full bg-[#166534] text-white flex items-center justify-center shrink-0">
                     <span className="material-symbols-outlined text-[20px]">check</span>
