@@ -28,8 +28,6 @@ export default function AdminSettings() {
   const [backupBusy, setBackupBusy] = useState(false);
   const [backupFeedback, setBackupFeedback] = useState(null);
   const [summaryBackup, setSummaryBackup] = useState(null);
-  const [backupToRestore, setBackupToRestore] = useState(null);
-  const [restoreFromDeviceOpen, setRestoreFromDeviceOpen] = useState(false);
   const [restoreForm, setRestoreForm] = useState({
     backup_file: null,
     current_password: '',
@@ -143,8 +141,8 @@ export default function AdminSettings() {
 
   const handleRestoreBackup = async (event) => {
     event.preventDefault();
-    if (!backupToRestore && !restoreForm.backup_file) {
-      setBackupFeedback({ type: 'error', text: 'Pilih cadangan dari daftar atau file .sibak.' });
+    if (!restoreForm.backup_file) {
+      setBackupFeedback({ type: 'error', text: 'Pilih file cadangan .sibak terlebih dahulu.' });
       return;
     }
     if (restoreForm.confirmation !== 'PULIHKAN DATA') {
@@ -154,11 +152,7 @@ export default function AdminSettings() {
     try {
       setBackupBusy(true);
       setBackupFeedback(null);
-      if (backupToRestore) {
-        await adminService.restoreServerBackup(backupToRestore.filename, restoreForm);
-      } else {
-        await adminService.restoreBackup(restoreForm);
-      }
+      await adminService.restoreBackup(restoreForm);
       adminAuthService.logout();
       sessionStorage.setItem('staff_portal_access', 'granted');
       navigate('/admin/login', {
@@ -170,28 +164,6 @@ export default function AdminSettings() {
     } finally {
       setBackupBusy(false);
     }
-  };
-
-  const selectBackupForRestore = (backup) => {
-    setSummaryBackup(null);
-    setRestoreFromDeviceOpen(false);
-    setBackupToRestore(backup);
-    setRestoreForm({ backup_file: null, current_password: '', confirmation: '' });
-    setBackupFeedback(null);
-  };
-
-  const openRestoreFromDevice = () => {
-    setSummaryBackup(null);
-    setBackupToRestore(null);
-    setRestoreFromDeviceOpen(true);
-    setRestoreForm({ backup_file: null, current_password: '', confirmation: '' });
-    setBackupFeedback(null);
-  };
-
-  const cancelRestore = () => {
-    setBackupToRestore(null);
-    setRestoreFromDeviceOpen(false);
-    setRestoreForm({ backup_file: null, current_password: '', confirmation: '' });
   };
 
   const renderFeedback = (feedback) => feedback && (
@@ -251,8 +223,7 @@ export default function AdminSettings() {
         <ol className="list-decimal space-y-1 rounded-xl bg-slate-50 px-4 py-3 pl-8 text-xs leading-relaxed text-slate-600">
           <li>Sistem membuat cadangan terenkripsi otomatis setiap hari pukul 02.00 WIB dan menyimpan 7 hari terakhir.</li>
           <li>Gunakan <strong>Lihat Ringkasan</strong> untuk mengenali cadangan, atau <strong>Unduh Salinan</strong> untuk menyimpan file terenkripsi di tempat aman.</li>
-          <li>Untuk mengembalikan cadangan yang masih tersedia di daftar, pilih <strong>Pulihkan Cadangan</strong> pada barisnya. Pemulihan mengganti seluruh data saat ini dan sistem membuat cadangan pengaman terlebih dahulu.</li>
-          <li>Jika cadangan sudah tidak ada di daftar tetapi file `.sibak` masih kamu simpan, gunakan opsi pemulihan dari file di bawah daftar.</li>
+          <li>Untuk memulihkan data, pilih file `.sibak` pada formulir di bawah daftar. Pemulihan mengganti seluruh data saat ini dan sistem membuat cadangan pengaman terlebih dahulu.</li>
         </ol>
         <p className="text-xs leading-relaxed text-amber-800">
           File cadangan memuat data sensitif warga. Kunci enkripsi berada di server dan harus tetap tersimpan agar file dapat dipulihkan.
@@ -275,9 +246,6 @@ export default function AdminSettings() {
                           type="button"
                           aria-expanded={summaryBackup?.filename === backup.filename}
                           onClick={() => {
-                            setBackupToRestore(null);
-                            setRestoreFromDeviceOpen(false);
-                            setRestoreForm({ backup_file: null, current_password: '', confirmation: '' });
                             setSummaryBackup((current) => current?.filename === backup.filename ? null : backup);
                           }}
                           disabled={backupBusy}
@@ -289,15 +257,6 @@ export default function AdminSettings() {
                         <button type="button" onClick={() => handleDownloadBackup(backup.filename)} disabled={backupBusy} className="gov-btn-outline min-h-8 px-3 text-[11px]">
                           <span className="material-symbols-outlined text-sm">download</span>
                           Unduh Salinan
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => selectBackupForRestore(backup)}
-                          disabled={backupBusy}
-                          className="inline-flex min-h-8 items-center gap-1 rounded-lg bg-rose-700 px-3 text-[11px] font-bold text-white hover:bg-rose-800 disabled:opacity-50"
-                        >
-                          <span className="material-symbols-outlined text-sm">restore</span>
-                          Pulihkan Cadangan
                         </button>
                       </div>
                     </td>
@@ -347,64 +306,36 @@ export default function AdminSettings() {
           </table>
         </div>
 
-        <div className="flex justify-end">
-          <button
-            type="button"
-            aria-expanded={restoreFromDeviceOpen}
-            onClick={() => (restoreFromDeviceOpen ? cancelRestore() : openRestoreFromDevice())}
-            disabled={backupBusy}
-            className="text-xs font-semibold text-slate-600 underline decoration-slate-300 underline-offset-4 hover:text-emerald-800"
-          >
-            {restoreFromDeviceOpen ? 'Tutup pemulihan dari file' : 'Punya file .sibak di luar daftar?'}
-          </button>
-        </div>
-
-        {(backupToRestore || restoreFromDeviceOpen) && (
-          <form id="backup-restore-form" onSubmit={handleRestoreBackup} className="rounded-xl border border-rose-200 bg-rose-50/50 p-4">
-            <div className="flex flex-wrap items-start justify-between gap-3">
-              <div>
-                <h3 className="text-sm font-extrabold text-rose-900">
-                  {backupToRestore ? 'Pulihkan Cadangan' : 'Pulihkan dari file cadangan'}
-                </h3>
-                {backupToRestore && <p className="mt-1 break-all text-xs font-semibold text-slate-700">{backupToRestore.filename}</p>}
+        <form onSubmit={handleRestoreBackup} className="rounded-xl border border-rose-200 bg-rose-50/50 p-4">
+          <h3 className="text-sm font-extrabold text-rose-900">Pulihkan data dari cadangan</h3>
+          <p className="mt-1 text-xs leading-relaxed text-rose-800">
+            Pilih file `.sibak` yang sebelumnya diunduh. File di daftar server perlu diunduh dulu sebelum dipilih di sini. Pemulihan mengganti seluruh database saat ini; sistem membuat cadangan kondisi sekarang lebih dulu sebagai pengaman.
+          </p>
+          <label className="mt-4 block text-xs font-semibold text-slate-700">
+            File cadangan (.sibak)
+            <input required type="file" accept=".sibak" onChange={(event) => setRestoreForm((value) => ({ ...value, backup_file: event.target.files?.[0] || null }))} disabled={backupBusy} className="mt-1 block w-full text-xs" />
+            <span className="mt-1 block font-normal text-slate-500">Biasanya ada di folder Unduhan/Downloads. Isi file memang tampak acak jika dibuka karena terenkripsi—jangan diedit.</span>
+          </label>
+          <div className="mt-4 grid gap-3 sm:grid-cols-3">
+            <label className="text-xs font-semibold text-slate-700">
+              Ketik PULIHKAN DATA
+              <input required value={restoreForm.confirmation} onChange={(event) => setRestoreForm((value) => ({ ...value, confirmation: event.target.value }))} disabled={backupBusy} className="gov-input mt-1" />
+            </label>
+            <label className="text-xs font-semibold text-slate-700 sm:col-span-2">
+              Password admin saat ini
+              <div className="relative mt-1">
+                <input required type={visibleSecrets.restore_password ? 'text' : 'password'} autoComplete="current-password" value={restoreForm.current_password} onChange={(event) => setRestoreForm((value) => ({ ...value, current_password: event.target.value }))} disabled={backupBusy} className="gov-input pr-12" />
+                {renderVisibilityButton('restore_password', 'password admin saat ini')}
               </div>
-              {!restoreFromDeviceOpen && (
-                <button type="button" onClick={cancelRestore} disabled={backupBusy} className="gov-btn-outline min-h-8 px-3 text-[11px]">
-                  Batal
-                </button>
-              )}
-            </div>
-            <p className="mt-2 text-xs leading-relaxed text-rose-800">
-              Seluruh database saat ini akan diganti dengan kondisi pada waktu cadangan ini dibuat. Sistem menyimpan cadangan kondisi sekarang terlebih dahulu; jika proses gagal, sistem mencoba mengembalikannya.
-            </p>
-            {restoreFromDeviceOpen && (
-              <label className="mt-4 block text-xs font-semibold text-slate-700">
-                Pilih file cadangan `.sibak` yang pernah diunduh
-                <input required type="file" accept=".sibak" onChange={(event) => setRestoreForm((value) => ({ ...value, backup_file: event.target.files?.[0] || null }))} disabled={backupBusy} className="mt-1 block w-full text-xs" />
-                <span className="mt-1 block font-normal text-slate-500">Gunakan ini hanya jika cadangan yang ingin dipulihkan sudah tidak ada di daftar server.</span>
-              </label>
-            )}
-            <div className="mt-4 grid gap-3 sm:grid-cols-2">
-              <label className="text-xs font-semibold text-slate-700">
-                Ketik PULIHKAN DATA
-                <input required value={restoreForm.confirmation} onChange={(event) => setRestoreForm((value) => ({ ...value, confirmation: event.target.value }))} disabled={backupBusy} className="gov-input mt-1" />
-              </label>
-              <label className="text-xs font-semibold text-slate-700">
-                Password admin saat ini
-                <div className="relative mt-1">
-                  <input required type={visibleSecrets.restore_password ? 'text' : 'password'} autoComplete="current-password" value={restoreForm.current_password} onChange={(event) => setRestoreForm((value) => ({ ...value, current_password: event.target.value }))} disabled={backupBusy} className="gov-input pr-12" />
-                  {renderVisibilityButton('restore_password', 'password admin saat ini')}
-                </div>
-              </label>
-            </div>
-            <div className="mt-4 flex justify-end">
-              <button type="submit" disabled={backupBusy} className="inline-flex min-h-10 items-center gap-2 rounded-xl bg-rose-700 px-4 text-sm font-bold text-white hover:bg-rose-800 disabled:opacity-50">
-                <span className="material-symbols-outlined text-base">{backupBusy ? 'progress_activity' : 'restore'}</span>
-                {backupBusy ? 'Memulihkan...' : 'Konfirmasi & Pulihkan'}
-              </button>
-            </div>
-          </form>
-        )}
+            </label>
+          </div>
+          <div className="mt-4 flex justify-end">
+            <button type="submit" disabled={backupBusy} className="inline-flex min-h-10 items-center gap-2 rounded-xl bg-rose-700 px-4 text-sm font-bold text-white hover:bg-rose-800 disabled:opacity-50">
+              <span className="material-symbols-outlined text-base">{backupBusy ? 'progress_activity' : 'restore'}</span>
+              {backupBusy ? 'Memulihkan...' : 'Pulihkan data'}
+            </button>
+          </div>
+        </form>
       </section>
     </div>
   );

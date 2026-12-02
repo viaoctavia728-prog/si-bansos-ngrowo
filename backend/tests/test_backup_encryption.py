@@ -1,8 +1,10 @@
+import asyncio
+from io import BytesIO
 from datetime import datetime, timezone
 from pathlib import Path
 
 import pytest
-from fastapi import HTTPException
+from fastapi import HTTPException, UploadFile
 from sqlalchemy import create_engine
 from sqlalchemy.orm import sessionmaker
 
@@ -47,20 +49,23 @@ def test_backup_rejects_another_database_and_tampered_ciphertext(tmp_path, monke
         backup._decrypt_backup(bytes(tampered), "test_db")
 
 
-def test_server_restore_requires_exact_confirmation():
-    with pytest.raises(HTTPException) as error:
-        backup_routes.restore_server_backup(
-            "sibansos-20261202-001506.sibak",
+def test_upload_restore_requires_exact_confirmation():
+    async def restore_with_wrong_confirmation():
+        return await backup_routes.restore_database_backup(
+            UploadFile(filename="backup.sibak", file=BytesIO(b"encrypted backup")),
             "pulihkan data",
             "password-admin",
             None,
             {},
         )
 
+    with pytest.raises(HTTPException) as error:
+        asyncio.run(restore_with_wrong_confirmation())
+
     assert error.value.status_code == 400
 
 
-def test_server_restore_uses_selected_file_and_checks_admin_password(tmp_path, monkeypatch):
+def test_upload_restore_checks_admin_password_and_restores_selected_file(monkeypatch):
     engine = create_engine("sqlite:///:memory:")
     Base.metadata.create_all(bind=engine)
     db = sessionmaker(bind=engine)()
@@ -75,10 +80,6 @@ def test_server_restore_uses_selected_file_and_checks_admin_password(tmp_path, m
         db.add(admin)
         db.commit()
 
-        filename = "sibansos-20261202-001506.sibak"
-        backup_file = tmp_path / filename
-        backup_file.write_bytes(b"encrypted backup")
-        monkeypatch.setattr(backup_routes, "get_backup_path", lambda name: backup_file if name == filename else None)
         restored_contents = []
         monkeypatch.setattr(
             backup_routes,
@@ -87,23 +88,23 @@ def test_server_restore_uses_selected_file_and_checks_admin_password(tmp_path, m
         )
 
         with pytest.raises(HTTPException) as error:
-            backup_routes.restore_server_backup(
-                filename,
+            asyncio.run(backup_routes.restore_database_backup(
+                UploadFile(filename="backup.sibak", file=BytesIO(b"encrypted backup")),
                 "PULIHKAN DATA",
                 "password-salah",
                 db,
                 {"id_user": admin.id_user},
-            )
+            ))
         assert error.value.status_code == 401
         assert restored_contents == []
 
-        result = backup_routes.restore_server_backup(
-            filename,
+        result = asyncio.run(backup_routes.restore_database_backup(
+            UploadFile(filename="backup.sibak", file=BytesIO(b"encrypted backup")),
             "PULIHKAN DATA",
             "password-admin",
             db,
             {"id_user": admin.id_user},
-        )
+        ))
 
         assert restored_contents == [b"encrypted backup"]
         assert result["status"] == "restored"
