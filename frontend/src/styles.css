@@ -114,7 +114,21 @@ body {
 }
 
 .admin-workspace::before {
+  position: fixed;
+  inset: 5rem 0 0 16rem;
   opacity: 0.14;
+}
+
+@media (max-width: 1023px) {
+  .admin-workspace::before {
+    left: 0;
+  }
+}
+
+@media (max-width: 639px) {
+  .admin-workspace::before {
+    top: 4rem;
+  }
 }
 
 .admin-workspace > * {
