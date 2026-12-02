@@ -252,6 +252,17 @@ export const adminService = {
     return response.data;
   },
 
+  async restoreServerBackup(filename, { current_password, confirmation }) {
+    const formData = new FormData();
+    formData.append('current_password', current_password);
+    formData.append('confirmation', confirmation);
+    const response = await adminApiClient.post(
+      `/admin/backups/${encodeURIComponent(filename)}/restore`,
+      formData,
+    );
+    return response.data;
+  },
+
   async getAdminSecurity() {
     const response = await adminApiClient.get('/auth/admin/security');
     return response.data;
