@@ -9,6 +9,10 @@ export default function AdminLayout() {
   const navigate = useNavigate();
   const location = useLocation();
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
+  const [settingsExpanded, setSettingsExpanded] = useState(() => (
+    ['/admin/pengaturan', '/admin/profil', '/admin/profile']
+      .some((path) => location.pathname.startsWith(path))
+  ));
   const [pendingComplaintCount, setPendingComplaintCount] = useState(null);
   const [pendingComplaintError, setPendingComplaintError] = useState(false);
   const [notificationDrawerOpen, setNotificationDrawerOpen] = useState(false);
@@ -39,9 +43,22 @@ export default function AdminLayout() {
     { to: '/admin/jadwal', label: 'Jadwal & Broadcast', icon: 'calendar_month', aliases: ['/admin/jadwal', '/admin/notifikasi'] },
     { to: '/admin/wilayah', label: 'Kelola Wilayah', icon: 'map', aliases: ['/admin/wilayah'] },
     { to: '/admin/audit-logs', label: 'Audit Log', icon: 'history_edu', aliases: ['/admin/audit-logs', '/admin/audit-log'] },
-    { to: '/admin/pengaturan', label: 'Pengaturan Desa', icon: 'settings', aliases: ['/admin/pengaturan'] },
-    { to: '/admin/profil', label: 'Profil Admin', icon: 'manage_accounts', aliases: ['/admin/profil', '/admin/profile'] },
+    {
+      label: 'Pengaturan',
+      icon: 'settings',
+      children: [
+        { to: '/admin/profil', label: 'Profil Admin', icon: 'manage_accounts', aliases: ['/admin/profil', '/admin/profile'] },
+        { to: '/admin/pengaturan', label: 'Pengaturan Desa', icon: 'account_balance', aliases: ['/admin/pengaturan'] },
+      ],
+    },
   ];
+
+  useEffect(() => {
+    if (['/admin/pengaturan', '/admin/profil', '/admin/profile']
+      .some((path) => location.pathname.startsWith(path))) {
+      setSettingsExpanded(true);
+    }
+  }, [location.pathname]);
 
   useEffect(() => {
     let active = true;
@@ -115,12 +132,75 @@ export default function AdminLayout() {
   };
 
   const isLinkActive = (item) => {
+    if (item.children) return item.children.some(isLinkActive);
     return item.aliases.some((alias) => {
       if (alias === '/admin' || alias === '/admin/dashboard') {
         return location.pathname === '/admin' || location.pathname === '/admin/' || location.pathname === '/admin/dashboard' || location.pathname === '/admin/overview';
       }
       return location.pathname.startsWith(alias);
     });
+  };
+
+  const renderNavLink = (item, isMobile = false, isNested = false) => {
+    const active = isLinkActive(item);
+    return (
+      <NavLink
+        key={item.to}
+        to={item.to}
+        onClick={isMobile ? () => setMobileMenuOpen(false) : undefined}
+        className={`flex items-center gap-3 rounded-xl px-3.5 py-2 text-sm font-semibold transition-all ${
+          isNested ? 'ml-2' : ''
+        } ${
+          active
+            ? 'bg-[#166534] text-white shadow-sm shadow-emerald-900/10'
+            : 'text-slate-600 hover:bg-slate-50 hover:text-slate-900'
+        }`}
+      >
+        <span className={`material-symbols-outlined text-[20px] ${active ? 'text-white' : 'text-slate-400'}`}>
+          {item.icon}
+        </span>
+        <span className="flex-1 truncate">{item.label}</span>
+        {item.to === '/admin/pengaduan' && renderComplaintBadge()}
+      </NavLink>
+    );
+  };
+
+  const renderNavItem = (item, isMobile = false) => {
+    if (!item.children) return renderNavLink(item, isMobile);
+
+    const active = isLinkActive(item);
+    const submenuId = isMobile ? 'admin-settings-submenu-mobile' : 'admin-settings-submenu-desktop';
+    return (
+      <div key={item.label}>
+        <button
+          type="button"
+          aria-expanded={settingsExpanded}
+          aria-controls={submenuId}
+          onClick={() => setSettingsExpanded((expanded) => !expanded)}
+          className={`flex w-full items-center gap-3 rounded-xl px-3.5 py-2 text-sm font-semibold transition-all ${
+            active
+              ? 'bg-emerald-50 text-emerald-900'
+              : 'text-slate-600 hover:bg-slate-50 hover:text-slate-900'
+          }`}
+        >
+          <span className={`material-symbols-outlined text-[20px] ${active ? 'text-emerald-800' : 'text-slate-400'}`}>
+            {item.icon}
+          </span>
+          <span className="flex-1 truncate text-left">{item.label}</span>
+          <span className="material-symbols-outlined text-[18px] text-slate-400">
+            {settingsExpanded ? 'expand_less' : 'expand_more'}
+          </span>
+        </button>
+        <div
+          id={submenuId}
+          className={settingsExpanded
+            ? 'mt-1 flex flex-col gap-1 border-l border-slate-200 pl-2'
+            : 'hidden'}
+        >
+          {item.children.map((child) => renderNavLink(child, isMobile, true))}
+        </div>
+      </div>
+    );
   };
 
   return (
@@ -144,26 +224,7 @@ export default function AdminLayout() {
 
         {/* Nav Items */}
         <nav aria-label="Navigasi admin" className="flex flex-col gap-1 px-3.5 py-4 flex-1 overflow-y-auto">
-          {navLinks.map((item) => {
-            const active = isLinkActive(item);
-            return (
-              <NavLink
-                key={item.to}
-                to={item.to}
-                className={`flex items-center gap-3 rounded-xl px-3.5 py-2 text-sm font-semibold transition-all ${
-                  active
-                    ? 'bg-[#166534] text-white shadow-sm shadow-emerald-900/10'
-                    : 'text-slate-600 hover:bg-slate-50 hover:text-slate-900'
-                }`}
-              >
-                <span className={`material-symbols-outlined text-[20px] ${active ? 'text-white' : 'text-slate-400'}`}>
-                  {item.icon}
-                </span>
-                <span className="flex-1 truncate">{item.label}</span>
-                {item.to === '/admin/pengaduan' && renderComplaintBadge()}
-              </NavLink>
-            );
-          })}
+          {navLinks.map((item) => renderNavItem(item))}
         </nav>
 
         {/* Logout Bottom */}
@@ -247,23 +308,7 @@ export default function AdminLayout() {
               </div>
 
               <nav className="flex flex-col gap-1 py-4 flex-1 overflow-y-auto">
-                {navLinks.map((item) => {
-                  const active = isLinkActive(item);
-                  return (
-                    <NavLink
-                      key={item.to}
-                      to={item.to}
-                      onClick={() => setMobileMenuOpen(false)}
-                      className={`flex items-center gap-3 rounded-xl px-3.5 py-2 text-sm font-semibold transition-all ${
-                        active ? 'bg-[#166534] text-white' : 'text-slate-600 hover:bg-slate-50'
-                      }`}
-                    >
-                      <span className="material-symbols-outlined text-[20px]">{item.icon}</span>
-                      <span className="flex-1 truncate">{item.label}</span>
-                      {item.to === '/admin/pengaduan' && renderComplaintBadge()}
-                    </NavLink>
-                  );
-                })}
+                {navLinks.map((item) => renderNavItem(item, true))}
               </nav>
 
               <button
