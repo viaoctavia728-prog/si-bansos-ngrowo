@@ -21,6 +21,15 @@ def test_staff_portal_pin_is_trimmed():
     assert settings.staff_portal_pin == "local-pin"
 
 
+def test_mysql_url_uses_pymysql_driver():
+    settings = Settings(
+        database_url="mysql://user:password@mysql:3306/app",
+        staff_portal_pin="local-pin",
+        _env_file=None,
+    )
+    assert settings.database_url == "mysql+pymysql://user:password@mysql:3306/app"
+
+
 def test_admin_initial_password_is_optional():
     settings = Settings(staff_portal_pin="local-pin", _env_file=None)
     assert settings.admin_initial_password == ""

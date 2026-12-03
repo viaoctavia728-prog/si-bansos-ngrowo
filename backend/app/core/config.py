@@ -16,6 +16,13 @@ class Settings(BaseSettings):
     staff_portal_pin: str = Field(min_length=1)
     cors_origins: str = "http://localhost,http://localhost:80,http://localhost:3000,http://localhost:5173,http://localhost:4173,http://127.0.0.1,http://127.0.0.1:80,http://127.0.0.1:3000,http://127.0.0.1:5173,http://127.0.0.1:4173,http://frontend"
 
+    @field_validator("database_url", mode="before")
+    @classmethod
+    def use_pymysql_driver(cls, value: object) -> object:
+        if isinstance(value, str) and value.startswith("mysql://"):
+            return value.replace("mysql://", "mysql+pymysql://", 1)
+        return value
+
     @field_validator("staff_portal_pin")
     @classmethod
     def require_nonempty_staff_portal_pin(cls, value: str) -> str:

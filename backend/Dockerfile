@@ -24,4 +24,4 @@ COPY . .
 EXPOSE 8000
 
 # Run uvicorn without filesystem polling; bind-mount polling is unreliable on Windows.
-CMD ["uvicorn", "app.main:app", "--host", "0.0.0.0", "--port", "8000"]
+CMD ["sh", "-c", "exec uvicorn app.main:app --host 0.0.0.0 --port ${PORT:-8000}"]
