@@ -50,7 +50,8 @@ function App() {
     <PublicSiteSettingsProvider>
       <React.Suspense fallback={<div className="grid min-h-screen place-items-center bg-slate-50 text-sm font-semibold text-slate-600">Memuat halaman...</div>}>
       <Routes>
-        <Route path="/" element={<PublicRoute><Login /></PublicRoute>} />
+        {/* Halaman beranda publik tetap dapat dibuka oleh warga yang sudah login. */}
+        <Route path="/" element={<Login />} />
         <Route path="/login" element={<PublicRoute><Login /></PublicRoute>} />
         <Route path="/register" element={<PublicRoute><Register /></PublicRoute>} />
         <Route path="/lupa-pin" element={<PublicRoute><LupaPin /></PublicRoute>} />

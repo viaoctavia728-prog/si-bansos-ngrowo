@@ -2,14 +2,15 @@ import React, { useState, useEffect, useMemo } from 'react';
 import { createPortal } from 'react-dom';
 import { useOutletContext } from 'react-router-dom';
 import { adminService } from '../../services/admin/adminApi';
-import { BANSOS_PROGRAMS } from '../../constants';
 import AdminDataExportActions from '../../components/admin/AdminDataExportActions';
+import { usePublicSiteSettings } from '../../components/PublicSiteSettingsContext';
 
-const PROGRAM_OPTIONS = BANSOS_PROGRAMS.filter(({ id }) => id !== 'all');
 const OTHER_PROGRAM = 'Lainnya';
 
 export default function AdminPenerima() {
   const { globalSearch } = useOutletContext() || {};
+  const { programs = [], wilayah = [] } = usePublicSiteSettings();
+  const programOptions = programs.filter((program) => program.is_active !== false);
   const [dataPenerima, setDataPenerima] = useState([]);
   const [wargaList, setWargaList] = useState([]);
   const [loading, setLoading] = useState(true);
@@ -18,6 +19,7 @@ export default function AdminPenerima() {
   const [feedback, setFeedback] = useState('');
   const [showInactive, setShowInactive] = useState(false);
   const [editingItem, setEditingItem] = useState(null);
+  const [managingWarga, setManagingWarga] = useState(null);
   const [isFormOpen, setIsFormOpen] = useState(false);
   const [wargaSearch, setWargaSearch] = useState('');
   const [form, setForm] = useState({
@@ -76,16 +78,22 @@ export default function AdminPenerima() {
   }, []);
 
   const jenisOptions = useMemo(() => {
-    return [...new Set(dataPenerima.map((d) => d.jenis_bansos).filter(Boolean))].sort();
+    return [...new Set(dataPenerima.map((d) => d.jenis_bansos).filter((name) => name && name.toLowerCase() !== 'desil tidak sesuai'))].sort();
   }, [dataPenerima]);
 
   const rtOptions = useMemo(() => {
-    return [...new Set(dataPenerima.map((d) => d.rt).filter(Boolean))].sort();
-  }, [dataPenerima]);
+    return [...new Set([
+      ...wilayah.filter((item) => !filterRw || item.rw === filterRw).map((item) => item.rt),
+      ...dataPenerima.filter((item) => !filterRw || item.rw === filterRw).map((item) => item.rt),
+    ].filter(Boolean))].sort();
+  }, [dataPenerima, wilayah, filterRw]);
 
   const rwOptions = useMemo(() => {
-    return [...new Set(dataPenerima.map((d) => d.rw).filter(Boolean))].sort();
-  }, [dataPenerima]);
+    return [...new Set([
+      ...wilayah.map((item) => item.rw),
+      ...dataPenerima.map((item) => item.rw),
+    ].filter(Boolean))].sort();
+  }, [dataPenerima, wilayah]);
 
   const filteredPenerima = useMemo(() => {
     const activeSearch = (search || globalSearch || '').trim().toLowerCase();
@@ -109,6 +117,27 @@ export default function AdminPenerima() {
       return true;
     });
   }, [dataPenerima, search, globalSearch, filterJenis, filterRt, filterRw, showInactive]);
+
+  const penerimaPerWarga = useMemo(() => {
+    const grouped = new Map();
+    filteredPenerima.forEach((item) => {
+      const existing = grouped.get(item.nik_penerima);
+      if (existing) {
+        existing.bantuan.push(item);
+      } else {
+        grouped.set(item.nik_penerima, {
+          nik: item.nik_penerima,
+          nama: item.nama_penerima,
+          noKk: item.no_kk,
+          rt: item.rt,
+          rw: item.rw,
+          desil: item.desil,
+          bantuan: [item],
+        });
+      }
+    });
+    return [...grouped.values()];
+  }, [filteredPenerima]);
 
   const filteredWargaSelect = useMemo(() => {
     const q = wargaSearch.trim().toLowerCase();
@@ -148,11 +177,12 @@ export default function AdminPenerima() {
 
   const startCreate = () => {
     setEditingItem(null);
+    setManagingWarga(null);
     setIsFormOpen(true);
     setWargaSearch('');
     setForm({
       nik_penerima: '',
-      jenis_bansos: 'PKH',
+      jenis_bansos: programOptions[0]?.id || '',
       jenis_bansos_lainnya: '',
       periode_tahun: new Date().getFullYear(),
       periode_bulan: new Date().getMonth() + 1,
@@ -164,8 +194,15 @@ export default function AdminPenerima() {
     setError('');
   };
 
+  const startCreateForWarga = (penerima) => {
+    const warga = wargaList.find((item) => item.nik === penerima.nik);
+    startCreate();
+    if (warga) handleSelectWarga(warga);
+  };
+
   const startEdit = (item) => {
-    const isKnownProgram = PROGRAM_OPTIONS.some(({ id }) => id === item.jenis_bansos);
+    setManagingWarga(null);
+    const isKnownProgram = programOptions.some(({ id }) => id === item.jenis_bansos);
     setEditingItem(item);
     setIsFormOpen(true);
     setWargaSearch('');
@@ -181,6 +218,28 @@ export default function AdminPenerima() {
       no_kk: item.no_kk || '',
     });
     setError('');
+  };
+
+  const startManageWarga = (penerima) => {
+    setEditingItem(null);
+    setManagingWarga(penerima);
+    setIsFormOpen(true);
+    setError('');
+  };
+
+  const archiveWarga = async (penerima) => {
+    const activePrograms = penerima.bantuan.filter((item) => item.is_active);
+    if (!activePrograms.length) return;
+    if (!window.confirm(`Arsipkan ${activePrograms.length} program bantuan milik ${penerima.nama}? Riwayat tidak akan dihapus.`)) return;
+    try {
+      setError('');
+      setFeedback('');
+      await Promise.all(activePrograms.map((item) => adminService.archivePenerimaBansos(item.id_bansos)));
+      setFeedback(`Program bantuan ${penerima.nama} berhasil diarsipkan.`);
+      await loadData();
+    } catch (actionError) {
+      setError(actionError.message || 'Program bantuan gagal diarsipkan.');
+    }
   };
 
   const saveItem = async (event) => {
@@ -260,7 +319,7 @@ export default function AdminPenerima() {
             Data Penerima Bantuan Sosial
           </h2>
           <p className="text-xs sm:text-sm text-slate-500 mt-1">
-            Transparansi daftar penerima PKH, BPNT, dan BLT Dana Desa di lingkungan Kelurahan Ngrowo.
+            Transparansi program bantuan dan penerimanya di lingkungan Kelurahan Ngrowo.
           </p>
         </div>
         <div className="flex flex-wrap items-center gap-2 self-start sm:self-auto sm:justify-end">
@@ -303,72 +362,56 @@ export default function AdminPenerima() {
       {/* Main Table Card */}
       <div className="bg-white rounded-2xl border border-slate-200 shadow-xs overflow-hidden">
         {/* Filter bar */}
-        <div className="p-4 sm:p-5 border-b border-slate-200 flex flex-col md:flex-row md:items-center justify-between gap-3 bg-slate-50/40">
-          <div className="relative flex-1 max-w-sm">
-            <span className="material-symbols-outlined absolute left-3 top-1/2 -translate-y-1/2 text-slate-400 text-[18px]">
-              search
-            </span>
-            <input
-              type="text"
-              value={search}
-              onChange={(e) => setSearch(e.target.value)}
-              placeholder="Cari nama penerima, NIK..."
-              className="h-10 w-full rounded-xl border border-slate-200 bg-white pl-9 pr-3 text-xs focus:border-emerald-600 focus:outline-none focus:ring-1 focus:ring-emerald-200"
-            />
+        <div className="border-b border-slate-200 bg-white p-4 sm:p-6">
+          <div className="mb-4 flex flex-col gap-2 border-b border-slate-100 pb-4 sm:flex-row sm:items-center sm:justify-between">
+            <div className="flex items-center gap-2.5">
+              <span className="material-symbols-outlined text-xl text-emerald-800">tune</span>
+              <h3 className="text-sm font-extrabold text-slate-900 sm:text-base">Filter &amp; Pencarian Penerima</h3>
+            </div>
+            <p className="text-xs text-slate-400">Menampilkan {penerimaPerWarga.length} warga</p>
           </div>
 
-          <div className="flex flex-wrap items-center gap-2">
-            <select
-              value={filterJenis}
-              onChange={(e) => setFilterJenis(e.target.value)}
-              className="h-10 rounded-xl border border-slate-200 bg-white px-3 text-xs font-medium text-slate-700 focus:border-emerald-600 focus:outline-none"
-            >
-              <option value="">Semua Bansos</option>
-              {jenisOptions.map((j) => (
-                <option key={j} value={j}>{j}</option>
-              ))}
-            </select>
+          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4">
+            <label className="block text-xs font-bold text-slate-600 lg:col-span-1">
+              Cari nama atau NIK
+              <div className="relative mt-1.5">
+                <span className="material-symbols-outlined absolute left-3 top-1/2 -translate-y-1/2 text-[18px] text-slate-400">search</span>
+                <input type="text" value={search} onChange={(e) => setSearch(e.target.value)} placeholder="Masukkan nama atau NIK" className="h-10 w-full rounded-xl border border-slate-200 bg-white pl-9 pr-3 text-xs font-medium text-slate-700 focus:border-emerald-600 focus:outline-none focus:ring-1 focus:ring-emerald-200" />
+              </div>
+            </label>
+            <label className="block text-xs font-bold text-slate-600">
+              Program bantuan
+              <select value={filterJenis} onChange={(e) => setFilterJenis(e.target.value)} className="mt-1.5 h-10 w-full rounded-xl border border-slate-200 bg-white px-3 text-xs font-medium text-slate-700 focus:border-emerald-600 focus:outline-none focus:ring-1 focus:ring-emerald-200">
+                <option value="">Semua program</option>
+                {jenisOptions.map((j) => <option key={j} value={j}>{j}</option>)}
+              </select>
+            </label>
+            <label className="block text-xs font-bold text-slate-600">
+              Rukun Warga (RW)
+              <select value={filterRw} onChange={(e) => setFilterRw(e.target.value)} className="mt-1.5 h-10 w-full rounded-xl border border-slate-200 bg-white px-3 text-xs font-medium text-slate-700 focus:border-emerald-600 focus:outline-none focus:ring-1 focus:ring-emerald-200">
+                <option value="">Semua RW</option>
+                {rwOptions.map((rw) => <option key={rw} value={rw}>RW {rw}</option>)}
+              </select>
+            </label>
+            <label className="block text-xs font-bold text-slate-600">
+              Rukun Tetangga (RT)
+              <select value={filterRt} onChange={(e) => setFilterRt(e.target.value)} className="mt-1.5 h-10 w-full rounded-xl border border-slate-200 bg-white px-3 text-xs font-medium text-slate-700 focus:border-emerald-600 focus:outline-none focus:ring-1 focus:ring-emerald-200">
+                <option value="">Semua RT</option>
+                {rtOptions.map((rt) => <option key={rt} value={rt}>RT {rt}</option>)}
+              </select>
+            </label>
+          </div>
 
-            <select
-              value={filterRt}
-              onChange={(e) => setFilterRt(e.target.value)}
-              className="h-10 rounded-xl border border-slate-200 bg-white px-3 text-xs font-medium text-slate-700 focus:border-emerald-600 focus:outline-none"
-            >
-              <option value="">Semua RT</option>
-              {rtOptions.map((rt) => (
-                <option key={rt} value={rt}>RT {rt}</option>
-              ))}
-            </select>
-
-            <select
-              value={filterRw}
-              onChange={(e) => setFilterRw(e.target.value)}
-              className="h-10 rounded-xl border border-slate-200 bg-white px-3 text-xs font-medium text-slate-700 focus:border-emerald-600 focus:outline-none"
-            >
-              <option value="">Semua RW</option>
-              {rwOptions.map((rw) => (
-                <option key={rw} value={rw}>RW {rw}</option>
-              ))}
-            </select>
-
-            {(search || filterJenis || filterRt || filterRw) && (
-              <button
-                type="button"
-                onClick={() => {
-                  setSearch('');
-                  setFilterJenis('');
-                  setFilterRt('');
-                  setFilterRw('');
-                }}
-                className="px-2.5 py-1 text-xs font-bold text-slate-500 hover:text-slate-800"
-              >
-                Reset
+          <div className="mt-4 flex flex-col gap-3 border-t border-slate-100 pt-3 sm:flex-row sm:items-center sm:justify-between">
+            <label className="inline-flex min-h-9 cursor-pointer items-center gap-2 self-start rounded-lg border border-slate-200 bg-slate-50 px-3 text-xs font-semibold text-slate-600 hover:bg-slate-100">
+              <input type="checkbox" checked={showInactive} onChange={(event) => setShowInactive(event.target.checked)} className="h-4 w-4 accent-emerald-700" />
+              Tampilkan data arsip
+            </label>
+            {(search || filterJenis || filterRt || filterRw || showInactive) && (
+              <button type="button" onClick={() => { setSearch(''); setFilterJenis(''); setFilterRt(''); setFilterRw(''); setShowInactive(false); }} className="inline-flex min-h-9 items-center gap-1.5 self-start rounded-lg px-3 text-xs font-bold text-slate-600 hover:bg-slate-100 sm:self-auto">
+                <span className="material-symbols-outlined text-base">restart_alt</span>Reset filter
               </button>
             )}
-            <label className="ml-1 inline-flex items-center gap-2 text-[11px] font-semibold text-slate-600">
-              <input type="checkbox" checked={showInactive} onChange={(event) => setShowInactive(event.target.checked)} className="h-4 w-4 accent-emerald-700" />
-              Arsip
-            </label>
           </div>
         </div>
 
@@ -380,7 +423,7 @@ export default function AdminPenerima() {
             </span>
             <p className="mt-3 text-sm font-semibold text-slate-600">Memuat data penerima bansos...</p>
           </div>
-        ) : filteredPenerima.length === 0 ? (
+        ) : penerimaPerWarga.length === 0 ? (
           <div className="py-16 text-center text-slate-400 px-4">
             <span className="material-symbols-outlined text-4xl text-slate-300">folder_off</span>
             <p className="text-sm font-bold text-slate-700 mt-2">Tidak ada data penerima bansos yang cocok</p>
@@ -393,47 +436,47 @@ export default function AdminPenerima() {
                 <tr>
                   <th className="px-5 py-3.5">Nama Penerima</th>
                   <th className="px-5 py-3.5">NIK Penerima</th>
-                  <th className="px-5 py-3.5">Program Bansos</th>
+                  <th className="px-5 py-3.5">Bantuan diterima</th>
                   <th className="px-5 py-3.5">Wilayah</th>
-                  <th className="px-5 py-3.5">Periode</th>
-                  <th className="px-5 py-3.5">Desil</th>
-                  <th className="px-5 py-3.5 text-center">Status</th>
                   <th className="px-5 py-3.5 text-right">Aksi</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-100 bg-white">
-                {filteredPenerima.map((item, index) => (
-                  <tr key={item.id_bansos} className="motion-row hover:bg-emerald-50/30" style={{ '--stagger-index': Math.min(index, 8) }}>
+                {penerimaPerWarga.map((penerima, index) => (
+                  <tr key={penerima.nik} className="motion-row hover:bg-emerald-50/30" style={{ '--stagger-index': Math.min(index, 8) }}>
                     <td className="px-5 py-4 font-bold text-slate-900 text-xs">
-                      {item.nama_penerima}
+                      {penerima.nama}
                     </td>
                     <td className="px-5 py-4 font-mono text-xs text-slate-700">
-                      {item.nik_penerima}
+                      {penerima.nik}
                     </td>
                     <td className="px-5 py-4">
-                      <span className="inline-flex items-center px-2.5 py-0.5 rounded-full text-[11px] font-bold bg-blue-50 text-blue-800 border border-blue-200">
-                        {item.jenis_bansos}
-                      </span>
+                      <div className="space-y-2">
+                        {penerima.bantuan.map((item) => (
+                          <div key={item.id_bansos} className={`min-w-[190px] rounded-xl border px-3 py-2 ${item.is_active ? 'border-blue-100 bg-blue-50/60' : 'border-slate-200 bg-slate-50'}`}>
+                            <div className="flex flex-wrap items-center justify-between gap-2">
+                              <div className="min-w-0">
+                                <div className={`text-xs font-bold ${item.is_active ? 'text-blue-900' : 'text-slate-600'}`}>{item.jenis_bansos}</div>
+                                <div className="mt-0.5 text-[10px] text-slate-500">{item.periode_bulan ? `${new Date(2000, item.periode_bulan - 1, 1).toLocaleString('id-ID', { month: 'long' })} ` : ''}{item.periode_tahun}</div>
+                              </div>
+                              <span className={`rounded-full px-2 py-0.5 text-[10px] font-bold ${item.is_active ? 'bg-emerald-100 text-emerald-800' : 'bg-slate-200 text-slate-600'}`}>{item.is_active ? item.status_penerima : 'Diarsipkan'}</span>
+                            </div>
+                          </div>
+                        ))}
+                      </div>
                     </td>
                     <td className="px-5 py-4">
                       <span className="font-semibold text-slate-800 block text-xs">
-                        RT {item.rt} / RW {item.rw}
+                        RT {penerima.rt} / RW {penerima.rw}
                       </span>
                     </td>
-                    <td className="px-5 py-4 font-mono text-xs text-slate-600">
-                      {item.periode_bulan ? `${new Date(2000, item.periode_bulan - 1, 1).toLocaleString('id-ID', { month: 'long' })} ` : ''}{item.periode_tahun}
-                    </td>
-                    <td className="px-5 py-4"><span className="rounded-full bg-amber-50 px-2.5 py-1 font-bold text-amber-900">Desil {item.desil ?? '-'}</span></td>
-                    <td className="px-5 py-4 text-center">
-                      <span className={`inline-flex items-center px-2 py-0.5 rounded-full text-[10px] font-bold capitalize ${item.is_active ? 'bg-emerald-50 text-emerald-800 border border-emerald-200' : 'bg-slate-100 text-slate-600 border border-slate-200'}`}>
-                        {item.is_active ? item.status_penerima : 'diarsipkan'}
-                      </span>
-                    </td>
-                    <td className="px-5 py-4 text-right whitespace-nowrap">
-                      <button type="button" onClick={() => startEdit(item)} className="mr-1 inline-flex min-h-8 items-center gap-1 rounded-lg border border-slate-200 px-2.5 text-[11px] font-bold text-slate-700 hover:bg-slate-50">
-                        <span className="material-symbols-outlined text-sm">{item.is_active ? 'edit' : 'restore'}</span>{item.is_active ? 'Edit' : 'Pulihkan'}
-                      </button>
-                      {item.is_active && <button type="button" onClick={() => archiveItem(item)} className="inline-flex min-h-8 items-center gap-1 rounded-lg border border-rose-200 px-2.5 text-[11px] font-bold text-rose-700 hover:bg-rose-50"><span className="material-symbols-outlined text-sm">archive</span>Arsip</button>}
+                    <td className="px-5 py-4 text-right">
+                      <div className="inline-flex min-w-[130px] flex-col items-stretch gap-1.5">
+                        <button type="button" onClick={() => startManageWarga(penerima)} className="inline-flex min-h-8 items-center justify-center gap-1 rounded-lg border border-slate-200 bg-white px-2.5 text-[11px] font-bold text-slate-700 hover:bg-slate-50">
+                          <span className="material-symbols-outlined text-sm">edit</span>Edit
+                        </button>
+                        {penerima.bantuan.some((item) => item.is_active) && <button type="button" onClick={() => archiveWarga(penerima)} className="inline-flex min-h-8 items-center justify-center gap-1 rounded-lg border border-rose-200 bg-white px-2.5 text-[11px] font-bold text-rose-700 hover:bg-rose-50"><span className="material-symbols-outlined text-sm">archive</span>Arsipkan</button>}
+                      </div>
                     </td>
                   </tr>
                 ))}
@@ -443,7 +486,7 @@ export default function AdminPenerima() {
         )}
 
         <div className="p-4 border-t border-slate-200 bg-slate-50/50 text-xs text-slate-500 flex items-center justify-between">
-          <span>Menampilkan {filteredPenerima.length} dari {dataPenerima.length} penerima bansos</span>
+          <span>Menampilkan {penerimaPerWarga.length} warga dengan {filteredPenerima.length} data bantuan</span>
           <span>Transparansi Desa Ngrowo</span>
         </div>
       </div>
@@ -452,11 +495,46 @@ export default function AdminPenerima() {
         <div className="modal-backdrop" onMouseDown={(event) => { if (event.target === event.currentTarget) { setIsFormOpen(false); setError(''); } }}>
           <section role="dialog" aria-modal="true" aria-labelledby="penerima-form-title" className="modal-panel motion-modal max-w-xl">
             <div className="mb-5 flex items-start justify-between gap-4">
-              <div><p className="text-[10px] font-bold uppercase tracking-[0.15em] text-emerald-800">Data program bansos</p><h3 id="penerima-form-title" className="mt-1 text-lg font-extrabold text-slate-900">{editingItem ? (editingItem.is_active ? 'Edit penerima' : 'Pulihkan data penerima') : 'Tambah penerima bansos'}</h3></div>
+              <div><p className="text-[10px] font-bold uppercase tracking-[0.15em] text-emerald-800">Data program bansos</p><h3 id="penerima-form-title" className="mt-1 text-lg font-extrabold text-slate-900">{managingWarga ? `Kelola bantuan · ${managingWarga.nama}` : editingItem ? (editingItem.is_active ? 'Edit program bantuan' : 'Pulihkan program bantuan') : 'Tambah penerima bansos'}</h3></div>
               <button type="button" onClick={() => { setIsFormOpen(false); setError(''); }} aria-label="Tutup formulir" className="flex h-9 w-9 items-center justify-center rounded-full bg-slate-100 text-slate-500 hover:bg-slate-200"><span className="material-symbols-outlined">close</span></button>
             </div>
             {error && <p role="alert" className="mb-3 rounded-lg bg-rose-50 p-3 text-xs text-rose-800">{error}</p>}
-            <form onSubmit={saveItem} className="space-y-3">
+            {managingWarga ? (
+              <div className="space-y-4">
+                <div className="rounded-xl border border-slate-200 bg-slate-50 p-3">
+                  <p className="text-xs font-semibold text-slate-700">NIK <span className="font-mono">{managingWarga.nik}</span></p>
+                  <p className="mt-1 text-[11px] text-slate-500">{managingWarga.bantuan.length} program bantuan tercatat</p>
+                </div>
+                <div className="max-h-[45vh] space-y-2 overflow-y-auto pr-1">
+                  {managingWarga.bantuan.map((item) => (
+                    <div key={item.id_bansos} className="flex items-center justify-between gap-3 rounded-xl border border-slate-200 bg-white p-3">
+                      <div className="min-w-0">
+                        <p className="truncate text-sm font-bold text-slate-800">{item.jenis_bansos}</p>
+                        <p className="mt-0.5 text-xs text-slate-500">{item.periode_bulan ? `${new Date(2000, item.periode_bulan - 1, 1).toLocaleString('id-ID', { month: 'long' })} ` : ''}{item.periode_tahun} · {item.is_active ? item.status_penerima : 'Diarsipkan'}</p>
+                      </div>
+                      <button type="button" onClick={() => startEdit(item)} className="gov-btn-outline min-h-8 shrink-0 px-2.5 text-[11px]">
+                        <span className="material-symbols-outlined text-sm">{item.is_active ? 'edit' : 'restore'}</span>{item.is_active ? 'Edit' : 'Pulihkan'}
+                      </button>
+                    </div>
+                  ))}
+                </div>
+                <div className="flex flex-wrap justify-between gap-2 border-t border-slate-100 pt-4">
+                  <button type="button" onClick={() => startCreateForWarga({ nik: managingWarga.nik })} className="gov-btn-primary min-h-9 px-3 text-xs"><span className="material-symbols-outlined text-base">add</span>Tambah program</button>
+                  <button type="button" onClick={() => { setIsFormOpen(false); setManagingWarga(null); setError(''); }} className="gov-btn-outline">Selesai</button>
+                </div>
+              </div>
+            ) : <form onSubmit={saveItem} className="space-y-3">
+              {editingItem && (
+                <div className="flex flex-col gap-3 rounded-xl border border-emerald-100 bg-emerald-50/60 p-3 sm:flex-row sm:items-center sm:justify-between">
+                  <div>
+                    <p className="text-xs font-bold text-emerald-900">Program bantuan warga ini</p>
+                    <p className="mt-0.5 text-[11px] text-emerald-800">{dataPenerima.filter((item) => item.nik_penerima === editingItem.nik_penerima).map((item) => `${item.jenis_bansos} (${item.periode_tahun})`).join(' · ')}</p>
+                  </div>
+                  <button type="button" onClick={() => startCreateForWarga({ nik: editingItem.nik_penerima })} className="inline-flex min-h-8 shrink-0 items-center justify-center gap-1 rounded-lg border border-emerald-200 bg-white px-2.5 text-[11px] font-bold text-emerald-800 hover:bg-emerald-100">
+                    <span className="material-symbols-outlined text-sm">add</span>Tambah program
+                  </button>
+                </div>
+              )}
               {editingItem ? (
                 <label className="block text-xs font-semibold text-slate-700">Warga<input readOnly value={`${editingItem.nama_penerima} · ${editingItem.nik_penerima}`} className="gov-input mt-1 bg-slate-100 font-mono" /></label>
               ) : (
@@ -589,8 +667,8 @@ export default function AdminPenerima() {
               <div className="grid gap-3 sm:grid-cols-2">
                 <label className="block text-xs font-semibold text-slate-700">Program bantuan
                   <select required value={form.jenis_bansos} onChange={(event) => setForm((value) => ({ ...value, jenis_bansos: event.target.value, jenis_bansos_lainnya: '' }))} className="gov-input mt-1">
-                    {PROGRAM_OPTIONS.map(({ id, name }) => <option key={id} value={id}>{name}</option>)}
-                    <option value={OTHER_PROGRAM}>{OTHER_PROGRAM}</option>
+                    {programOptions.map(({ id, name, full_name }) => <option key={id} value={id}>{name}{full_name && full_name !== name ? ` · ${full_name}` : ''}</option>)}
+                    {editingItem && !programOptions.some((program) => program.id === editingItem.jenis_bansos) && <option value={OTHER_PROGRAM}>Program lama · {editingItem.jenis_bansos}</option>}
                   </select>
                   {form.jenis_bansos === OTHER_PROGRAM && (
                     <input
@@ -603,6 +681,7 @@ export default function AdminPenerima() {
                       placeholder="Contoh: Bansos Beras CPP"
                     />
                   )}
+                  <span className="mt-1 block font-normal text-slate-500">Program baru ditambahkan melalui menu Pengaturan Desa agar tersedia di semua formulir.</span>
                 </label>
                 <label className="block text-xs font-semibold text-slate-700">Tahun periode
                   <input required type="number" min="2000" max="2100" value={form.periode_tahun} onChange={(event) => setForm((value) => ({ ...value, periode_tahun: event.target.value }))} className="gov-input mt-1" />
@@ -633,7 +712,7 @@ export default function AdminPenerima() {
                 <button type="button" onClick={() => { setIsFormOpen(false); setError(''); }} className="gov-btn-outline">Batal</button>
                 <button type="submit" disabled={saving} className="gov-btn-primary"><span className={`material-symbols-outlined text-base ${saving ? 'animate-spin' : ''}`}>{saving ? 'progress_activity' : 'save'}</span>{saving ? 'Menyimpan...' : editingItem?.is_active === false ? 'Pulihkan data' : 'Simpan data'}</button>
               </div>
-            </form>
+            </form>}
           </section>
         </div>,
         document.body,

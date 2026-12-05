@@ -20,6 +20,11 @@ export default function AdminSettings() {
   const [loading, setLoading] = useState(true);
   const [savingSettings, setSavingSettings] = useState(false);
   const [settingsFeedback, setSettingsFeedback] = useState(null);
+  const [programs, setPrograms] = useState([]);
+  const [programDraft, setProgramDraft] = useState({ name: '', full_name: '' });
+  const [loadingPrograms, setLoadingPrograms] = useState(true);
+  const [savingPrograms, setSavingPrograms] = useState(false);
+  const [programsFeedback, setProgramsFeedback] = useState(null);
   const [visibleSecrets, setVisibleSecrets] = useState({
     restore_password: false,
   });
@@ -82,10 +87,67 @@ export default function AdminSettings() {
     }
   };
 
+  const loadPrograms = async () => {
+    try {
+      setLoadingPrograms(true);
+      const data = await adminService.getBansosPrograms();
+      setPrograms(Array.isArray(data) ? data : []);
+      setProgramsFeedback(null);
+    } catch (error) {
+      setProgramsFeedback({ type: 'error', text: error.message || 'Daftar program bantuan gagal dimuat.' });
+    } finally {
+      setLoadingPrograms(false);
+    }
+  };
+
   useEffect(() => {
     loadSettings();
     loadBackups();
+    loadPrograms();
   }, []);
+
+  const savePrograms = async (nextPrograms, successMessage) => {
+    try {
+      setSavingPrograms(true);
+      setProgramsFeedback(null);
+      const savedPrograms = await adminService.updateBansosPrograms(nextPrograms);
+      setPrograms(savedPrograms);
+      window.dispatchEvent(new CustomEvent('bansos-programs-updated', {
+        detail: savedPrograms.filter((program) => program.is_active),
+      }));
+      setProgramsFeedback({ type: 'success', text: successMessage });
+      return true;
+    } catch (error) {
+      setProgramsFeedback({ type: 'error', text: error.message || 'Daftar program gagal disimpan.' });
+      return false;
+    } finally {
+      setSavingPrograms(false);
+    }
+  };
+
+  const handleAddProgram = async (event) => {
+    event.preventDefault();
+    const name = programDraft.name.trim();
+    const fullName = programDraft.full_name.trim() || name;
+    if (programs.some((program) => program.id.toLocaleLowerCase() === name.toLocaleLowerCase())) {
+      setProgramsFeedback({ type: 'error', text: 'Nama program sudah ada. Gunakan nama yang berbeda.' });
+      return;
+    }
+    const added = await savePrograms([
+      ...programs,
+      { id: name, name, full_name: fullName, icon: 'volunteer_activism', is_active: true },
+    ], `Program ${name} berhasil ditambahkan dan tersedia di pilihan terkait.`);
+    if (added) setProgramDraft({ name: '', full_name: '' });
+  };
+
+  const toggleProgram = async (program) => {
+    const nextActive = !program.is_active;
+    if (!nextActive && !window.confirm(`Arsipkan program ${program.name}? Riwayat penerima yang sudah tercatat tetap disimpan.`)) return;
+    await savePrograms(
+      programs.map((item) => item.id === program.id ? { ...item, is_active: nextActive } : item),
+      nextActive ? `Program ${program.name} berhasil diaktifkan.` : `Program ${program.name} diarsipkan. Riwayat penerima tetap tersimpan.`,
+    );
+  };
 
   const handleSaveSettings = async (event) => {
     event.preventDefault();
@@ -205,6 +267,42 @@ export default function AdminSettings() {
             </button>
           </div>
         </form>
+      </section>
+
+      <section className="gov-card space-y-4 p-5 sm:p-6">
+        <div>
+          <h2 className="text-base font-extrabold text-slate-900">Program bantuan sosial</h2>
+          <p className="mt-1 text-xs leading-relaxed text-slate-500">Tambah atau arsipkan program yang tersedia pada formulir penerima, pengaduan, dan Cek Bansos. Program yang diarsipkan tidak menghapus riwayat penerima.</p>
+        </div>
+        {renderFeedback(programsFeedback)}
+        <form onSubmit={handleAddProgram} className="grid gap-3 rounded-xl border border-slate-200 bg-slate-50/70 p-4 sm:grid-cols-[1fr_1.4fr_auto] sm:items-end">
+          <label className="text-xs font-semibold text-slate-700">Nama singkat program
+            <input required minLength={2} maxLength={80} value={programDraft.name} onChange={(event) => setProgramDraft((value) => ({ ...value, name: event.target.value }))} disabled={loadingPrograms || savingPrograms} className="gov-input mt-1" placeholder="Contoh: PBI Desa" />
+          </label>
+          <label className="text-xs font-semibold text-slate-700">Nama lengkap / keterangan
+            <input maxLength={120} value={programDraft.full_name} onChange={(event) => setProgramDraft((value) => ({ ...value, full_name: event.target.value }))} disabled={loadingPrograms || savingPrograms} className="gov-input mt-1" placeholder="Contoh: Program Bantuan Iuran Desa" />
+          </label>
+          <button type="submit" disabled={loadingPrograms || savingPrograms} className="gov-btn-primary min-h-10 px-3 text-xs"><span className="material-symbols-outlined text-base">add</span>{savingPrograms ? 'Menyimpan...' : 'Tambah program'}</button>
+        </form>
+        {loadingPrograms ? <p className="py-4 text-center text-sm text-slate-500">Memuat daftar program...</p> : programs.length === 0 ? <p className="rounded-xl border border-dashed border-slate-300 p-5 text-center text-sm text-slate-500">Daftar program belum tersedia.</p> : (
+          <div className="divide-y divide-slate-100 rounded-xl border border-slate-200">
+            {programs.map((program) => (
+              <div key={program.id} className="flex flex-col gap-3 p-3 sm:flex-row sm:items-center sm:justify-between">
+                <div className="flex min-w-0 items-center gap-3">
+                  <span className={`material-symbols-outlined flex h-10 w-10 shrink-0 items-center justify-center rounded-xl ${program.is_active ? 'bg-emerald-50 text-emerald-800' : 'bg-slate-100 text-slate-400'}`}>{program.icon || 'volunteer_activism'}</span>
+                  <div className="min-w-0">
+                    <p className="truncate text-sm font-bold text-slate-800">{program.name}</p>
+                    <p className="truncate text-xs text-slate-500">{program.full_name}</p>
+                  </div>
+                  <span className={`rounded-full px-2 py-1 text-[10px] font-bold ${program.is_active ? 'bg-emerald-50 text-emerald-800' : 'bg-slate-100 text-slate-500'}`}>{program.is_active ? 'Aktif' : 'Diarsipkan'}</span>
+                </div>
+                <button type="button" onClick={() => toggleProgram(program)} disabled={savingPrograms} className={`inline-flex min-h-8 shrink-0 items-center justify-center gap-1 rounded-lg border px-3 text-xs font-bold disabled:opacity-50 ${program.is_active ? 'border-rose-200 text-rose-700 hover:bg-rose-50' : 'border-emerald-200 text-emerald-800 hover:bg-emerald-50'}`}>
+                  <span className="material-symbols-outlined text-sm">{program.is_active ? 'archive' : 'unarchive'}</span>{program.is_active ? 'Arsipkan' : 'Aktifkan'}
+                </button>
+              </div>
+            ))}
+          </div>
+        )}
       </section>
 
       <section className="gov-card space-y-4 p-5 sm:p-6">

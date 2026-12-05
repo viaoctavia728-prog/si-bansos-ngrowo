@@ -1,16 +1,15 @@
 import React, { useEffect, useState } from 'react';
-import { NavLink, Outlet, useNavigate, useLocation, Link } from 'react-router-dom';
+import { NavLink, Outlet, useLocation, Link } from 'react-router-dom';
 import { adminAuthService } from '../../services/admin/adminAuth';
 import { adminService } from '../../services/admin/adminApi';
 import NotificationDrawer from '../../components/NotificationDrawer';
 import logoNgrowo from '../../images/logo ngrowo.png';
 
 export default function AdminLayout() {
-  const navigate = useNavigate();
   const location = useLocation();
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const [settingsExpanded, setSettingsExpanded] = useState(() => (
-    ['/admin/pengaturan', '/admin/profil', '/admin/profile']
+    ['/admin/profil', '/admin/profile', '/admin/pengaturan', '/admin/wilayah']
       .some((path) => location.pathname.startsWith(path))
   ));
   const [pendingComplaintCount, setPendingComplaintCount] = useState(null);
@@ -32,7 +31,7 @@ export default function AdminLayout() {
     // Tetap berada di alur portal petugas setelah logout admin.
     // Akses PIN portal sudah diberikan sebelum login admin.
     sessionStorage.setItem('staff_portal_access', 'granted');
-    navigate('/admin/login', { replace: true });
+    window.location.replace('/admin/login');
   };
 
   const navLinks = [
@@ -41,7 +40,6 @@ export default function AdminLayout() {
     { to: '/admin/penerima', label: 'Data Penerima', icon: 'folder_shared', aliases: ['/admin/penerima'] },
     { to: '/admin/pengaduan', label: 'Pengaduan', icon: 'assignment', aliases: ['/admin/pengaduan'] },
     { to: '/admin/jadwal', label: 'Jadwal & Broadcast', icon: 'calendar_month', aliases: ['/admin/jadwal', '/admin/notifikasi'] },
-    { to: '/admin/wilayah', label: 'Kelola Wilayah', icon: 'map', aliases: ['/admin/wilayah'] },
     { to: '/admin/audit-logs', label: 'Audit Log', icon: 'history_edu', aliases: ['/admin/audit-logs', '/admin/audit-log'] },
     {
       label: 'Pengaturan',
@@ -49,12 +47,13 @@ export default function AdminLayout() {
       children: [
         { to: '/admin/profil', label: 'Profil Admin', icon: 'manage_accounts', aliases: ['/admin/profil', '/admin/profile'] },
         { to: '/admin/pengaturan', label: 'Pengaturan Desa', icon: 'account_balance', aliases: ['/admin/pengaturan'] },
+        { to: '/admin/wilayah', label: 'Kelola Wilayah', icon: 'map', aliases: ['/admin/wilayah'] },
       ],
     },
   ];
 
   useEffect(() => {
-    if (['/admin/pengaturan', '/admin/profil', '/admin/profile']
+    if (['/admin/profil', '/admin/profile', '/admin/pengaturan', '/admin/wilayah']
       .some((path) => location.pathname.startsWith(path))) {
       setSettingsExpanded(true);
     }

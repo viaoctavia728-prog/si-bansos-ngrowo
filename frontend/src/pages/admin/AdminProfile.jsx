@@ -126,6 +126,7 @@ export default function AdminProfile() {
   const [loadingProfile, setLoadingProfile] = useState(true);
   const [savingProfile, setSavingProfile] = useState(false);
   const [savingPhoto, setSavingPhoto] = useState(false);
+  const [profilePhotoError, setProfilePhotoError] = useState(false);
   const [profileFeedback, setProfileFeedback] = useState(null);
   const [security, setSecurity] = useState(EMPTY_SECURITY);
   const [loadingSecurity, setLoadingSecurity] = useState(true);
@@ -152,6 +153,7 @@ export default function AdminProfile() {
       setLoadingProfile(true);
       const { data } = await adminApiClient.get('/auth/me');
       setProfile(data);
+      setProfilePhotoError(false);
       setForm({
         nama_lengkap: data.nama_lengkap || '',
         username: data.username || '',
@@ -234,6 +236,7 @@ export default function AdminProfile() {
       setProfileFeedback(null);
       const { data } = await adminApiClient.post('/auth/me/photo', payload);
       setProfile(data);
+      setProfilePhotoError(false);
       localStorage.setItem('admin_user', JSON.stringify(data));
       setProfileFeedback({ type: 'success', text: 'Foto profil berhasil diperbarui.' });
     } catch (error) {
@@ -577,12 +580,17 @@ export default function AdminProfile() {
           <div className="absolute inset-0 opacity-10" style={{ backgroundImage: "url('/images/sata-gondo-wangi-motif.png')", backgroundSize: '480px auto', backgroundRepeat: 'repeat-x', backgroundPosition: 'center' }} />
         </div>
 
-        <div className="relative -mt-8 flex flex-col gap-3 px-5 pb-5 sm:flex-row sm:items-end sm:px-6">
-          <div className="relative h-[72px] w-[72px] shrink-0">
-            {profile?.foto_profil ? (
-              <img src={getAssetUrl(profile.foto_profil)} alt="Foto profil admin" className="h-full w-full rounded-full border-4 border-white bg-white object-cover shadow-lg" />
+        <div className="relative -mt-8 flex flex-col gap-3 px-5 pb-5 sm:flex-row sm:items-start sm:px-6">
+          <div className="relative z-10 h-[76px] w-[76px] shrink-0 rounded-full bg-white ring-1 ring-emerald-100">
+            {profile?.foto_profil && !profilePhotoError ? (
+              <img
+                src={getAssetUrl(profile.foto_profil)}
+                alt="Foto profil admin"
+                onError={() => setProfilePhotoError(true)}
+                className="h-full w-full rounded-full border-4 border-white bg-white object-cover shadow-md"
+              />
             ) : (
-              <div className="flex h-full w-full items-center justify-center rounded-full border-4 border-white bg-emerald-800 text-2xl font-extrabold text-white shadow-lg">
+              <div className="flex h-full w-full items-center justify-center rounded-full border-4 border-white bg-gradient-to-br from-emerald-600 to-emerald-900 text-2xl font-extrabold text-white shadow-md">
                 {loadingProfile ? '…' : initials}
               </div>
             )}
@@ -593,19 +601,19 @@ export default function AdminProfile() {
               </label>
             )}
           </div>
-          <div className="min-w-0 flex-1 pb-1">
+          <div className="min-w-0 flex-1 pt-9">
             <div className="flex flex-wrap items-center gap-2">
-              <span className="text-base font-extrabold text-slate-900">{loadingProfile ? 'Memuat profil...' : profile?.nama_lengkap || 'Administrator'}</span>
-              <span className="rounded-full bg-emerald-50 px-2 py-0.5 text-[11px] font-bold text-emerald-800 ring-1 ring-emerald-200">Admin Desa</span>
+              <span className="text-lg font-bold tracking-tight text-[#166534]">{loadingProfile ? 'Memuat profil...' : profile?.nama_lengkap || 'Administrator'}</span>
+              <span className="rounded-full bg-emerald-50 px-2.5 py-1 text-[11px] font-bold text-emerald-800 ring-1 ring-emerald-200">Admin Desa</span>
             </div>
-            <p className="mt-0.5 text-xs text-slate-500">@{profile?.username || 'admin'}</p>
+            <p className="mt-1 text-xs font-medium text-slate-600">Akun @{profile?.username || 'admin'}</p>
           </div>
           {activeTab === 'account' && (
             <button
               type="button"
               onClick={() => (editMode ? cancelEdit() : setEditMode(true))}
               disabled={loadingProfile || savingProfile}
-              className="gov-btn-outline min-h-9 self-start sm:self-auto"
+              className="gov-btn-outline min-h-9 self-start sm:mt-9 sm:self-auto"
             >
               <span className="material-symbols-outlined text-base">{editMode ? 'close' : 'edit'}</span>
               {editMode ? 'Batal' : 'Edit Profil'}

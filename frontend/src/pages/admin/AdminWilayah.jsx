@@ -29,6 +29,9 @@ export default function AdminWilayah() {
       setError('');
       const data = await adminService.getWilayah();
       setWilayah(Array.isArray(data) ? data : []);
+      window.dispatchEvent(new CustomEvent('wilayah-updated', {
+        detail: Array.isArray(data) ? data.filter((item) => item.is_active && !item.is_archived) : [],
+      }));
     } catch (loadError) {
       setError(loadError.message || 'Daftar wilayah gagal dimuat.');
     } finally {

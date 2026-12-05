@@ -221,6 +221,16 @@ export const adminService = {
     return response.data;
   },
 
+  async getBansosPrograms() {
+    const response = await adminApiClient.get('/settings/admin/programs');
+    return response.data;
+  },
+
+  async updateBansosPrograms(programs) {
+    const response = await adminApiClient.put('/settings/admin/programs', { programs });
+    return response.data;
+  },
+
   async updateStaffPortalPin(payload) {
     const response = await adminApiClient.put('/settings/admin/staff-pin', payload);
     return response.data;

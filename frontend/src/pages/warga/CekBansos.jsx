@@ -6,17 +6,30 @@ import WargaSidebar from '../../components/WargaSidebar';
 import WargaMain from '../../components/WargaMain';
 import { bansosService } from '../../services/api';
 import { authService } from '../../services/auth';
+import { usePublicSiteSettings } from '../../components/PublicSiteSettingsContext';
 
-const ALL_MASTER_PROGRAMS = [
-  { name: 'PKH', fullName: 'Program Keluarga Harapan', icon: 'diversity_1', defaultPeriod: 'Tahap 4 • Triwulan IV 2026' },
-  { name: 'BPNT', fullName: 'Bantuan Pangan Non-Tunai (Sembako)', icon: 'shopping_bag', defaultPeriod: 'Penyaluran Tiap Bulan' },
-  { name: 'BLT Desa', fullName: 'Bantuan Langsung Tunai Dana Desa', icon: 'payments', defaultPeriod: 'Rp 300.000 / Bulan' },
-  { name: 'BST', fullName: 'Bantuan Sosial Tunai', icon: 'account_balance_wallet', defaultPeriod: 'Sesuai periode penyaluran' },
-  { name: 'Bansos Beras CPP', fullName: 'Cadangan Pangan Pemerintah 10 Kg', icon: 'inventory_2', defaultPeriod: 'Alokasi Bulanan Balai Desa' },
-];
+const PROGRAM_ALIASES = {
+  PKH: ['PKH', 'Program Keluarga Harapan'],
+  BPNT: ['BPNT', 'Bantuan Pangan Non Tunai', 'Sembako'],
+  'BLT Desa': ['BLT Desa', 'BLT Dana Desa', 'Bantuan Langsung Tunai Dana Desa'],
+  BST: ['BST', 'Bantuan Sosial Tunai'],
+  'Bansos Beras CPP': ['Bansos Beras CPP', 'Beras CPP', 'Cadangan Pangan Pemerintah'],
+};
+
+function normalizeProgramName(value) {
+  return String(value || '').toLowerCase().replace(/[^a-z0-9]/g, '');
+}
+
+function matchesProgram(record, programName) {
+  const recordName = normalizeProgramName(record?.jenis_bansos);
+  const aliases = PROGRAM_ALIASES[programName] || [programName];
+  return aliases.some((alias) => recordName.includes(normalizeProgramName(alias)));
+}
 
 export default function CekBansos() {
   const currentUser = authService.getCurrentUser();
+  const { programs = [] } = usePublicSiteSettings();
+  const activePrograms = programs.filter((program) => program.is_active !== false);
   const [searchNik, setSearchNik] = useState(currentUser?.nik || '');
   const [dataPenerima, setDataPenerima] = useState([]);
   const [selectedPenerima, setSelectedPenerima] = useState(null);
@@ -201,7 +214,7 @@ export default function CekBansos() {
                     {Number(selectedPenerima.desil) >= 4 && (
                       <Link
                         to="/pengaduan"
-                        state={{ kategoriAduan: 'Desil Tidak Sesuai', program: 'Desil Tidak Sesuai', nikTerlapor: selectedPenerima.nik_penerima }}
+                        state={{ kategoriAduan: 'Sanggah Data Mandiri', program: 'Desil Tidak Sesuai' }}
                         className="inline-flex min-h-10 items-center justify-center gap-2 rounded-lg border border-amber-300 bg-amber-50 px-3 text-xs font-bold text-amber-900 hover:bg-amber-100"
                       >
                         <span className="material-symbols-outlined text-[17px]">flag</span>
@@ -223,14 +236,10 @@ export default function CekBansos() {
 
                 {/* DAFTAR PROGRAM BANSOS (DYNAMIC DARI DATABASE) */}
                 <div className="motion-stagger flex flex-col gap-3">
-                  {ALL_MASTER_PROGRAMS.map((program, index) => {
-                    // Cek apakah NIK ini terdaftar pada program ini di database
-                    const isReceived = dataPenerima.some(
-                      (p) => p.jenis_bansos?.toLowerCase().includes(program.name.toLowerCase())
-                    );
-                    const matchedRecord = dataPenerima.find(
-                      (p) => p.jenis_bansos?.toLowerCase().includes(program.name.toLowerCase())
-                    );
+                  {activePrograms.map((program, index) => {
+                    const matchedRecords = dataPenerima.filter((record) => matchesProgram(record, program.name));
+                    const isReceived = matchedRecords.length > 0;
+                    const matchedRecord = matchedRecords[0];
 
                     return (
                       <div 
@@ -244,11 +253,11 @@ export default function CekBansos() {
                             <div className={`w-10 h-10 rounded-lg flex items-center justify-center shrink-0 ${
                               isReceived ? 'bg-emerald-100 text-[#166534]' : 'bg-slate-100 text-slate-400'
                             }`}>
-                              <span className="material-symbols-outlined text-[22px]">{program.icon}</span>
+                              <span className="material-symbols-outlined text-[22px]">{program.icon || 'volunteer_activism'}</span>
                             </div>
                             <div>
                               <h4 className="text-[15px] font-bold text-[#0F172A] leading-tight">{program.name}</h4>
-                              <p className="text-[12px] text-slate-500">{program.fullName}</p>
+                              <p className="text-[12px] text-slate-500">{program.full_name || program.name}</p>
                             </div>
                           </div>
                           <span className={`inline-flex items-center gap-1 text-[11px] sm:text-[12px] font-semibold px-2.5 py-1 rounded-full shrink-0 ${
@@ -274,6 +283,31 @@ export default function CekBansos() {
                       </div>
                     );
                   })}
+                  {dataPenerima
+                    .filter((record) => normalizeProgramName(record.jenis_bansos) !== normalizeProgramName('Desil Tidak Sesuai'))
+                    .filter((record) => !activePrograms.some((program) => matchesProgram(record, program.id)))
+                    .map((record, index) => (
+                      <div key={record.id_bansos || `${record.jenis_bansos}-${index}`} className="motion-card flex flex-col gap-3 rounded-xl border border-emerald-200 bg-white p-4 shadow-[0_1px_3px_rgba(0,0,0,0.05)] ring-1 ring-emerald-50" style={{ '--stagger-index': activePrograms.length + index }}>
+                        <div className="flex items-start justify-between gap-2">
+                          <div className="flex items-center gap-3">
+                            <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg bg-emerald-100 text-[#166534]">
+                              <span className="material-symbols-outlined text-[22px]">volunteer_activism</span>
+                            </div>
+                            <div>
+                              <h4 className="text-[15px] font-bold leading-tight text-[#0F172A]">{record.jenis_bansos}</h4>
+                              <p className="text-[12px] text-slate-500">Program bantuan tercatat untuk NIK Anda</p>
+                            </div>
+                          </div>
+                          <span className="inline-flex shrink-0 items-center gap-1 rounded-full border border-emerald-200 bg-emerald-50 px-2.5 py-1 text-[11px] font-semibold text-[#166534]">
+                            <span className="material-symbols-outlined text-[14px]">check_circle</span>{record.is_active === false ? 'Diarsipkan' : 'Aktif Menerima'}
+                          </span>
+                        </div>
+                        <div className="flex items-center justify-between rounded-lg bg-[#F9FAFB] p-2.5 text-[12px] sm:text-[13px]">
+                          <span className="text-slate-500">Periode dan status</span>
+                          <span className="font-bold text-[#166534]">{record.periode_bulan ? `${new Date(2000, record.periode_bulan - 1, 1).toLocaleString('id-ID', { month: 'long' })} ` : ''}{record.periode_tahun || '—'} · {record.status_penerima || 'aktif'}</span>
+                        </div>
+                      </div>
+                    ))}
                 </div>
               </>
             )}

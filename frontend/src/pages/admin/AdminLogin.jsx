@@ -207,7 +207,7 @@ export default function AdminLogin() {
           {/* Back to warga portal */}
           <div className="mt-6 text-center">
             <Link
-              to="/login"
+              to="/"
               className="inline-flex items-center gap-1.5 text-sm font-semibold text-slate-500 transition hover:text-primary-dark"
             >
               <span className="material-symbols-outlined text-[16px]">arrow_back</span>

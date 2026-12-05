@@ -2,6 +2,7 @@ import React, { useState, useEffect, useMemo } from 'react';
 import { useOutletContext, Link } from 'react-router-dom';
 import { adminService } from '../../services/admin/adminApi';
 import { getAssetUrl } from '../../services/apiClient';
+import { usePublicSiteSettings } from '../../components/PublicSiteSettingsContext';
 
 const STATUS_FILTERS = [
   { value: 'all', label: 'Semua Status' },
@@ -17,12 +18,15 @@ const KATEGORI_OPTIONS = [
   'Sanggah Data Mandiri',
 ];
 
-const PROGRAM_OPTIONS = ['PKH', 'BPNT', 'BLT Desa', 'Bansos Beras CPP', 'Desil Tidak Sesuai'];
+const AID_PROGRAM_OPTIONS = ['PKH', 'BPNT', 'BLT Desa', 'BST', 'Bansos Beras CPP'];
+const SELF_APPEAL_CATEGORY = 'Sanggah Data Mandiri';
+const DESIL_DISPUTE_PROGRAM = 'Desil Tidak Sesuai';
+const COMPLAINT_PROGRAM_OPTIONS = [...AID_PROGRAM_OPTIONS, DESIL_DISPUTE_PROGRAM];
 
 const EMPTY_FORM = {
   id_user: '',
   kategori_aduan: KATEGORI_OPTIONS[0],
-  program_terkait: PROGRAM_OPTIONS[0],
+  program_terkait: COMPLAINT_PROGRAM_OPTIONS[0],
   nik_terlapor: '',
   deskripsi_kejadian: '',
   lokasi_spesifik: '',
@@ -33,8 +37,11 @@ const EMPTY_FORM = {
 
 export default function AdminPengaduan() {
   const { globalSearch } = useOutletContext() || {};
+  const { programs = [] } = usePublicSiteSettings();
+  const activeProgramOptions = programs.filter((program) => program.is_active !== false);
   const [items, setItems] = useState([]);
   const [warga, setWarga] = useState([]);
+  const [wilayahConfig, setWilayahConfig] = useState([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
   const [selectedIds, setSelectedIds] = useState([]);
@@ -69,11 +76,16 @@ export default function AdminPengaduan() {
   const [aiAnalysisError, setAiAnalysisError] = useState('');
   const [photoLoadError, setPhotoLoadError] = useState(false);
 
-  // Penetapan bantuan saat status laporan = selesai
+  // Tindak lanjut data bantuan atau Desil saat laporan selesai
   const [editJenisBansos, setEditJenisBansos] = useState('');
   const [editDesil, setEditDesil] = useState('');
   const [editPeriode, setEditPeriode] = useState(new Date().getFullYear());
   const [editNikPenerima, setEditNikPenerima] = useState('');
+  const [editTindakanBantuan, setEditTindakanBantuan] = useState('');
+  const [editIdBansos, setEditIdBansos] = useState('');
+  const [bansosRecords, setBansosRecords] = useState([]);
+  const [loadingBansosRecords, setLoadingBansosRecords] = useState(false);
+  const [bansosRecordsError, setBansosRecordsError] = useState('');
 
   // CRUD laporan (Tambah / Edit / Hapus)
   const [isFormOpen, setIsFormOpen] = useState(false);
@@ -94,12 +106,14 @@ export default function AdminPengaduan() {
     try {
       setLoading(true);
       setError('');
-      const [pengaduanRes, wargaRes] = await Promise.all([
+      const [pengaduanRes, wargaRes, wilayahRes] = await Promise.all([
         adminService.getPengaduan(),
         adminService.getWarga().catch(() => []),
+        adminService.getWilayah().catch(() => []),
       ]);
       setItems(Array.isArray(pengaduanRes) ? pengaduanRes : []);
       setWarga(Array.isArray(wargaRes) ? wargaRes : []);
+      setWilayahConfig(Array.isArray(wilayahRes) ? wilayahRes : []);
     } catch (err) {
       setError(err.message || 'Gagal memuat data pengaduan.');
     } finally {
@@ -165,10 +179,29 @@ export default function AdminPengaduan() {
   // Determine RT/RW for each item
   const getItemWilayah = (item) => {
     const user = personById[item.id_user];
-    const rt = item.rt || user?.rt || '02';
-    const rw = item.rw || user?.rw || '01';
+    const locationMatch = String(item.lokasi_spesifik || '').match(/RT\s*0*(\d+)\s*[/,]?\s*RW\s*0*(\d+)/i);
+    const normalize = (value) => {
+      const digits = String(value || '').replace(/\D/g, '');
+      return digits ? digits.padStart(3, '0') : '';
+    };
+    const rt = normalize(item.rt || locationMatch?.[1] || user?.rt);
+    const rw = normalize(item.rw || locationMatch?.[2] || user?.rw);
     return { rt, rw };
   };
+
+  const { rwOptions, rtOptions } = useMemo(() => {
+    const configured = wilayahConfig.filter((item) => item.is_active && !item.is_archived);
+    const reportAreas = items.map(getItemWilayah);
+    const rws = [...new Set([
+      ...configured.map((item) => item.rw).filter(Boolean),
+      ...reportAreas.map((area) => area.rw).filter(Boolean),
+    ])].sort();
+    const rts = [...new Set([
+      ...configured.filter((item) => !rwFilter || item.rw === rwFilter).map((item) => item.rt).filter(Boolean),
+      ...reportAreas.filter((area) => !rwFilter || area.rw === rwFilter).map((area) => area.rt).filter(Boolean),
+    ])].sort();
+    return { rwOptions: rws, rtOptions: rts };
+  }, [wilayahConfig, items, rwFilter, personById]);
 
   // Filter items
   const filteredItems = useMemo(() => {
@@ -243,10 +276,16 @@ export default function AdminPengaduan() {
   };
 
   const maskNik = (nik) => {
-    if (!nik) return '352201******0042';
+    if (!nik) return '-';
     if (nik.length <= 8) return nik;
     return `${nik.slice(0, 6)}******${nik.slice(-4)}`;
   };
+
+  const relatedNikForReport = (item, user = personById[item.id_user]) => (
+    item.kategori_aduan === SELF_APPEAL_CATEGORY
+      ? (item.is_anonymous ? '' : user?.nik || '')
+      : item.nik_terlapor || ''
+  );
 
   // Open detail modal
   const openDetail = (item) => {
@@ -255,9 +294,22 @@ export default function AdminPengaduan() {
     setEditCatatan(item.catatan_admin || '');
     const pelapor = personById[item.id_user];
     setEditJenisBansos(item.program_terkait || 'Bantuan Sosial');
-    setEditDesil(item.desil ? String(item.desil) : '');
+    setEditDesil(item.desil != null ? String(item.desil) : '');
     setEditPeriode(new Date().getFullYear());
-    setEditNikPenerima(item.nik_terlapor || pelapor?.nik || '');
+    setEditNikPenerima(
+      item.kategori_aduan === SELF_APPEAL_CATEGORY
+        ? pelapor?.nik || ''
+        : item.nik_terlapor || '',
+    );
+    setEditTindakanBantuan('');
+    setEditIdBansos('');
+    setBansosRecords([]);
+    setBansosRecordsError('');
+    setLoadingBansosRecords(true);
+    adminService.getPenerimaBansos()
+      .then((records) => setBansosRecords(Array.isArray(records) ? records : []))
+      .catch((error) => setBansosRecordsError(error.message || 'Data bantuan warga gagal dimuat.'))
+      .finally(() => setLoadingBansosRecords(false));
     setModalFeedback(null);
     setAiAssessment(null);
     setAiAnalysisError('');
@@ -313,7 +365,10 @@ export default function AdminPengaduan() {
         status_laporan: editStatus,
         catatan_admin: editCatatan,
       };
-      if (editDesil) {
+      const isSelfAppeal = selectedReport.kategori_aduan === SELF_APPEAL_CATEGORY;
+      const isDesilDispute = selectedReport.program_terkait === DESIL_DISPUTE_PROGRAM;
+      const isAidProgram = Boolean(selectedReport.program_terkait) && !isDesilDispute;
+      if (editDesil && editStatus === 'selesai' && isDesilDispute) {
         const desil = Number(editDesil);
         if (!Number.isInteger(desil) || desil < 1 || desil > 10) {
           setModalFeedback({ type: 'error', message: 'Desil harus berupa angka 1–10.' });
@@ -322,24 +377,52 @@ export default function AdminPengaduan() {
         }
         payload.desil = desil;
       }
-      if (editStatus === 'selesai') {
-        if (!editDesil) {
-          setModalFeedback({ type: 'error', message: 'Isi desil penerima (1–10) untuk menetapkan bantuan.' });
+      if (editStatus === 'selesai' && isDesilDispute && editDesil && !isSelfAppeal) {
+        const nikDinilai = editNikPenerima || selectedReport.nik_terlapor || '';
+        if (!/^\d{16}$/.test(nikDinilai)) {
+          setModalFeedback({ type: 'error', message: 'Masukkan NIK 16 digit warga yang dinilai sebelum memperbarui Desil.' });
           setIsUpdating(false);
           return;
         }
-        payload.jenis_bansos = editJenisBansos || selectedReport.program_terkait || 'Bantuan Sosial';
-        payload.desil = Number(editDesil);
-        payload.periode_tahun = Number(editPeriode) || new Date().getFullYear();
-        payload.nik_penerima = editNikPenerima || selectedReport.nik_terlapor || undefined;
+        payload.nik_penerima = nikDinilai;
+      }
+      if (editStatus === 'selesai' && isAidProgram && editTindakanBantuan) {
+        if (!/^\d{16}$/.test(editNikPenerima)) {
+          setModalFeedback({ type: 'error', message: 'Masukkan NIK 16 digit warga yang akan ditindaklanjuti.' });
+          setIsUpdating(false);
+          return;
+        }
+        payload.nik_penerima = editNikPenerima;
+        payload.tindakan_bantuan = editTindakanBantuan;
+        if (editTindakanBantuan === 'tambah') {
+          payload.jenis_bansos = selectedReport.program_terkait;
+          payload.periode_tahun = Number(editPeriode) || new Date().getFullYear();
+        } else {
+          if (!editIdBansos) {
+            setModalFeedback({ type: 'error', message: 'Pilih data bantuan yang akan diubah atau diarsipkan.' });
+            setIsUpdating(false);
+            return;
+          }
+          payload.id_bansos = Number(editIdBansos);
+          if (editTindakanBantuan === 'ubah') {
+            payload.jenis_bansos = editJenisBansos;
+            payload.periode_tahun = Number(editPeriode) || new Date().getFullYear();
+          }
+        }
       }
       await adminService.updateStatus(selectedReport.id_laporan, payload);
 
       setModalFeedback({
         type: 'success',
-        message: editStatus === 'selesai'
-          ? 'Laporan disetujui. Warga ditetapkan sebagai penerima bantuan, diberi notifikasi, dan datanya tampil di dashboard warga.'
-          : 'Status laporan berhasil diperbarui dan dicatat ke Audit Log!',
+        message: editStatus === 'selesai' && editTindakanBantuan === 'tambah'
+          ? 'Bantuan berhasil ditambahkan atau diperbarui sesuai laporan.'
+          : editStatus === 'selesai' && editTindakanBantuan === 'ubah'
+            ? 'Data bantuan berhasil diperbarui sesuai laporan.'
+            : editStatus === 'selesai' && editTindakanBantuan === 'arsipkan'
+              ? 'Data bantuan diarsipkan. Riwayatnya tetap tersimpan.'
+          : editStatus === 'selesai'
+            ? 'Laporan selesai ditinjau. Data bantuan atau Desil hanya berubah jika tindakan lanjutan dipilih.'
+            : 'Status laporan berhasil diperbarui dan dicatat ke Audit Log!',
       });
       await loadData();
       setSelectedReport(null);
@@ -369,7 +452,7 @@ export default function AdminPengaduan() {
     setFormData({
       id_user: item.id_user || '',
       kategori_aduan: item.kategori_aduan || KATEGORI_OPTIONS[0],
-      program_terkait: item.program_terkait || PROGRAM_OPTIONS[0],
+      program_terkait: item.program_terkait || COMPLAINT_PROGRAM_OPTIONS[0],
       nik_terlapor: item.nik_terlapor || '',
       deskripsi_kejadian: item.deskripsi_kejadian || '',
       lokasi_spesifik: item.lokasi_spesifik || '',
@@ -461,13 +544,13 @@ export default function AdminPengaduan() {
   };
 
   const buildExportRows = () => {
-    const headers = ['Nomor Tiket', 'Tanggal', 'Pelapor', 'NIK Terlapor', 'Kategori Aduan', 'Program Terkait', 'RT', 'RW', 'Status', 'Catatan Admin'];
+    const headers = ['Nomor Tiket', 'Tanggal', 'Pelapor', 'NIK Warga Terkait', 'Kategori Aduan', 'Program Terkait', 'RT', 'RW', 'Status', 'Catatan Admin'];
     const rows = filteredItems.map((item) => {
       const user = personById[item.id_user];
       const { rt, rw } = getItemWilayah(item);
       const pelapor = item.is_anonymous ? 'Anonim' : (user?.nama_lengkap || `User #${item.id_user}`);
       return [
-        item.nomor_tiket, item.created_at || '', pelapor, item.nik_terlapor || '', item.kategori_aduan,
+        item.nomor_tiket, item.created_at || '', pelapor, relatedNikForReport(item, user), item.kategori_aduan,
         item.program_terkait, `RT ${rt}`, `RW ${rw}`, item.status_laporan, item.catatan_admin || '',
       ];
     });
@@ -503,7 +586,7 @@ export default function AdminPengaduan() {
         item.nomor_tiket,
         item.created_at || '',
         pelapor,
-        item.nik_terlapor || '-',
+        relatedNikForReport(item, user) || '-',
         item.kategori_aduan,
         item.program_terkait,
         `RT ${rt}`,
@@ -603,6 +686,13 @@ export default function AdminPengaduan() {
     });
     return counts;
   }, [items]);
+
+  const isSelfAppeal = selectedReport?.kategori_aduan === SELF_APPEAL_CATEGORY;
+  const isDesilDispute = selectedReport?.program_terkait === DESIL_DISPUTE_PROGRAM;
+  const isAidProgram = Boolean(selectedReport?.program_terkait) && !isDesilDispute;
+  const targetAidRecords = bansosRecords.filter(
+    (record) => record.nik_penerima === editNikPenerima && record.is_active !== false,
+  );
 
   return (
     <div className="space-y-6">
@@ -760,15 +850,14 @@ export default function AdminPengaduan() {
             <label className="block text-[11px] font-bold text-slate-600 mb-1">Rukun Warga (RW)</label>
             <select
               value={rwFilter}
-              onChange={(e) => setRwFilter(e.target.value)}
+              onChange={(e) => {
+                setRwFilter(e.target.value);
+                setRtFilter('');
+              }}
               className="h-10 w-full rounded-xl border border-slate-200 bg-slate-50/50 px-3 text-xs text-slate-800 focus:bg-white focus:border-emerald-600 focus:outline-none focus:ring-1 focus:ring-emerald-200"
             >
               <option value="">Semua RW</option>
-              <option value="01">RW 01</option>
-              <option value="02">RW 02</option>
-              <option value="03">RW 03</option>
-              <option value="04">RW 04</option>
-              <option value="05">RW 05</option>
+              {rwOptions.map((rw) => <option key={rw} value={rw}>RW {rw}</option>)}
             </select>
           </div>
 
@@ -781,11 +870,7 @@ export default function AdminPengaduan() {
               className="h-10 w-full rounded-xl border border-slate-200 bg-slate-50/50 px-3 text-xs text-slate-800 focus:bg-white focus:border-emerald-600 focus:outline-none focus:ring-1 focus:ring-emerald-200"
             >
               <option value="">Semua RT</option>
-              <option value="01">RT 01</option>
-              <option value="02">RT 02</option>
-              <option value="03">RT 03</option>
-              <option value="04">RT 04</option>
-              <option value="05">RT 05</option>
+              {rtOptions.map((rt) => <option key={rt} value={rt}>RT {rt}</option>)}
             </select>
           </div>
 
@@ -859,7 +944,7 @@ export default function AdminPengaduan() {
           <div>
             <h3 className="text-base font-extrabold text-slate-900">Daftar Berkas Pengaduan Warga</h3>
             <p className="text-xs text-slate-500 mt-0.5">
-              Seluruh aduan terdaftar otomatis dengan enkripsi data identitas warga
+              Centang laporan yang ingin diverifikasi sekaligus ke status Proses.
             </p>
           </div>
           <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-emerald-50 border border-emerald-200 text-[11px] font-bold text-[#166534] self-start sm:self-auto">
@@ -899,18 +984,20 @@ export default function AdminPengaduan() {
             <table className="min-w-full divide-y divide-slate-200 text-left text-xs">
               <thead className="bg-[#f8fafc] text-slate-500 uppercase tracking-wider font-bold text-[11px]">
                 <tr>
-                  <th className="px-4 py-3.5 w-10 text-center">
+                  <th className="w-16 whitespace-nowrap px-2 py-3.5 text-center">
                     <input
                       type="checkbox"
                       onChange={handleSelectAll}
                       checked={selectedIds.length > 0 && selectedIds.length === paginatedItems.length}
+                      aria-label="Pilih semua pengaduan pada halaman ini"
                       className="rounded border-slate-300 text-emerald-600 focus:ring-emerald-500"
                     />
+                    <span className="ml-1 align-middle text-[10px]">PILIH</span>
                   </th>
                   <th className="px-4 py-3.5">NO TIKET</th>
                   <th className="px-4 py-3.5">TANGGAL</th>
                   <th className="px-4 py-3.5">PELAPOR</th>
-                  <th className="px-4 py-3.5">NIK TERLAPOR</th>
+                  <th className="px-4 py-3.5">NIK WARGA TERKAIT</th>
                   <th className="px-4 py-3.5">KATEGORI</th>
                   <th className="px-4 py-3.5">WILAYAH</th>
                   <th className="px-4 py-3.5 text-center">STATUS</th>
@@ -924,7 +1011,8 @@ export default function AdminPengaduan() {
                   const isAnon = Boolean(item.is_anonymous);
                   const pelaporName = isAnon ? 'Anonim' : (user?.nama_lengkap || `Warga #${item.id_user}`);
                   const isNikVisible = unmaskedNikMap[item.id_laporan];
-                  const displayedNik = isNikVisible ? (item.nik_terlapor || '3522010000000000') : maskNik(item.nik_terlapor);
+                  const relatedNik = relatedNikForReport(item, user);
+                  const displayedNik = relatedNik ? (isNikVisible ? relatedNik : maskNik(relatedNik)) : '-';
 
                   // Category tag decoration
                   let catColor = 'bg-amber-500';
@@ -940,6 +1028,7 @@ export default function AdminPengaduan() {
                           type="checkbox"
                           checked={selectedIds.includes(item.id_laporan)}
                           onChange={() => handleSelectRow(item.id_laporan)}
+                          aria-label={`Pilih laporan ${item.nomor_tiket} untuk verifikasi`}
                           className="rounded border-slate-300 text-emerald-600 focus:ring-emerald-500"
                         />
                       </td>
@@ -993,7 +1082,7 @@ export default function AdminPengaduan() {
                           <span className="font-mono text-xs font-bold text-slate-800 tracking-wider">
                             {displayedNik}
                           </span>
-                          <button
+                          {relatedNik && <button
                             type="button"
                             onClick={() => toggleMaskNik(item.id_laporan)}
                             className="text-slate-400 hover:text-slate-600 p-0.5 rounded"
@@ -1002,7 +1091,7 @@ export default function AdminPengaduan() {
                             <span className="material-symbols-outlined text-[16px]">
                               {isNikVisible ? 'visibility_off' : 'visibility'}
                             </span>
-                          </button>
+                          </button>}
                         </div>
                       </td>
 
@@ -1302,9 +1391,11 @@ export default function AdminPengaduan() {
                 </div>
 
                 <div>
-                  <span className="text-[11px] font-bold text-slate-400 uppercase tracking-wider block">NIK Terlapor</span>
+                  <span className="text-[11px] font-bold text-slate-400 uppercase tracking-wider block">NIK Warga Terkait</span>
                   <span className="text-xs font-mono font-bold text-slate-900 mt-1 block">
-                    {selectedReport.nik_terlapor || '-'}
+                    {selectedReport.kategori_aduan === SELF_APPEAL_CATEGORY
+                      ? (selectedReport.is_anonymous ? 'Identitas pelapor disamarkan' : personById[selectedReport.id_user]?.nik || '-')
+                      : selectedReport.nik_terlapor || '-'}
                   </span>
                 </div>
 
@@ -1437,68 +1528,187 @@ export default function AdminPengaduan() {
                   />
                 </div>
 
-                <div className="rounded-xl border border-amber-200 bg-amber-50/60 p-3">
-                  <label className="block text-xs font-bold text-slate-700 mb-1" htmlFor="edit-desil">
-                    Desil Kelayakan Warga (1–10)
-                  </label>
-                  <input
-                    id="edit-desil"
-                    type="number"
-                    min="1"
-                    max="10"
-                    value={editDesil}
-                    onChange={(e) => setEditDesil(e.target.value)}
-                    placeholder="Kosongkan jika tidak ada perubahan"
-                    className="h-10 w-full rounded-xl border border-slate-300 bg-white px-3 text-xs font-semibold text-slate-800 focus:border-emerald-600 focus:outline-none"
-                  />
-                  <p className="mt-1 text-[10px] text-amber-800">
-                    Perubahan disimpan ke data warga dan seluruh data penerima bansos terkait.
-                  </p>
-                </div>
-
-                {editStatus === 'selesai' && (
-                  <div className="rounded-xl border border-emerald-200 bg-emerald-50/60 p-3 space-y-3">
-                    <div className="flex items-start gap-2">
-                      <span className="material-symbols-outlined text-[18px] text-[#166534]">volunteer_activism</span>
-                      <p className="text-[11px] leading-relaxed text-emerald-900">
-                        Laporan disetujui → warga otomatis ditetapkan sebagai penerima bantuan, diberi notifikasi,
-                        dan datanya langsung muncul di dashboard warga.
-                      </p>
+                {editStatus === 'selesai' && isDesilDispute && (
+                  <div className="rounded-xl border border-amber-200 bg-amber-50/60 p-3 space-y-3">
+                    <h5 className="text-xs font-extrabold text-amber-950">Tindak lanjut: perbarui Desil</h5>
+                    <p className="text-[11px] leading-relaxed text-amber-900">
+                      Desil diperbarui untuk warga yang dinilai. Sanggah mandiri menggunakan data pelapor; laporan warga lain menggunakan NIK terlapor.
+                    </p>
+                    <div>
+                      <label className="block text-xs font-bold text-slate-700 mb-1" htmlFor="edit-desil">
+                        Desil Warga yang Dinilai (1–10)
+                      </label>
+                      <input
+                        id="edit-desil"
+                        type="number"
+                        min="1"
+                        max="10"
+                        value={editDesil}
+                        onChange={(e) => setEditDesil(e.target.value)}
+                        placeholder="Kosongkan jika tidak ada perubahan"
+                        className="h-10 w-full rounded-xl border border-slate-300 bg-white px-3 text-xs font-semibold text-slate-800 focus:border-emerald-600 focus:outline-none"
+                      />
                     </div>
-                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                      <div>
-                        <label className="block text-xs font-bold text-slate-700 mb-1">Jenis Bantuan</label>
-                        <select
-                          value={editJenisBansos}
-                          onChange={(e) => setEditJenisBansos(e.target.value)}
-                          className="h-10 w-full rounded-xl border border-slate-300 bg-white px-3 text-xs font-semibold text-slate-800 focus:border-emerald-600 focus:outline-none"
-                        >
-                          {[selectedReport?.program_terkait, ...PROGRAM_OPTIONS]
-                            .filter((v, i, arr) => v && arr.indexOf(v) === i)
-                            .map((opt) => <option key={opt} value={opt}>{opt}</option>)}
-                        </select>
-                      </div>
-                      <div>
-                        <label className="block text-xs font-bold text-slate-700 mb-1">Periode Tahun</label>
-                        <input
-                          type="number"
-                          value={editPeriode}
-                          onChange={(e) => setEditPeriode(e.target.value)}
-                          className="h-10 w-full rounded-xl border border-slate-300 bg-white px-3 text-xs font-semibold text-slate-800 focus:border-emerald-600 focus:outline-none"
-                        />
-                      </div>
-                      <div>
-                        <label className="block text-xs font-bold text-slate-700 mb-1">NIK Penerima</label>
+                    {isSelfAppeal ? (
+                      <p className="rounded-lg bg-white/70 px-3 py-2 text-[11px] font-semibold text-amber-950">
+                        Target: pelapor (Sanggah Data Mandiri)
+                      </p>
+                    ) : (
+                      <label className="block text-xs font-bold text-slate-700">
+                        NIK warga yang dinilai
                         <input
                           type="tel"
+                          inputMode="numeric"
                           maxLength={16}
                           value={editNikPenerima}
                           onChange={(e) => setEditNikPenerima(e.target.value.replace(/\D/g, ''))}
-                          placeholder="16 digit NIK"
-                          className="h-10 w-full rounded-xl border border-slate-300 bg-white px-3 font-mono text-xs font-semibold text-slate-800 focus:border-emerald-600 focus:outline-none"
+                          placeholder="Masukkan 16 digit NIK terlapor"
+                          className="mt-1 h-10 w-full rounded-xl border border-slate-300 bg-white px-3 font-mono text-xs font-semibold text-slate-800 focus:border-emerald-600 focus:outline-none"
                         />
-                      </div>
+                      </label>
+                    )}
+                  </div>
+                )}
+
+                {editStatus === 'selesai' && isAidProgram && (
+                  <div className="space-y-3 rounded-xl border border-emerald-200 bg-emerald-50/60 p-3">
+                    <div>
+                      <h5 className="text-xs font-extrabold text-emerald-950">Tindak lanjut: {selectedReport.program_terkait}</h5>
+                      <p className="mt-1 text-[11px] leading-relaxed text-emerald-900">
+                        Kategori menjelaskan alasan laporan; program ini menentukan data bantuan yang ditangani. Perubahan hanya dilakukan jika tindakan dipilih.
+                      </p>
                     </div>
+                    <label className="block text-xs font-bold text-slate-700">
+                      Tindakan bantuan
+                      <select
+                        value={editTindakanBantuan}
+                        onChange={(e) => {
+                          setEditTindakanBantuan(e.target.value);
+                          setEditIdBansos('');
+                        }}
+                        className="mt-1 h-10 w-full rounded-xl border border-slate-300 bg-white px-3 text-xs font-semibold text-slate-800 focus:border-emerald-600 focus:outline-none"
+                      >
+                        <option value="">Tidak mengubah data bantuan</option>
+                        <option value="tambah">Tambah atau aktifkan bantuan</option>
+                        <option value="ubah">Ubah data bantuan yang ada</option>
+                        <option value="arsipkan">Arsipkan bantuan yang tidak sesuai</option>
+                      </select>
+                    </label>
+
+                    {isSelfAppeal ? (
+                      <p className="rounded-lg bg-white/70 px-3 py-2 text-[11px] font-semibold text-emerald-950">
+                        Target: pelapor (Sanggah Data Mandiri)
+                      </p>
+                    ) : (
+                      <label className="block text-xs font-bold text-slate-700">
+                        NIK warga yang ditindaklanjuti
+                        <input
+                          type="tel"
+                          inputMode="numeric"
+                          maxLength={16}
+                          value={editNikPenerima}
+                          onChange={(e) => {
+                            setEditNikPenerima(e.target.value.replace(/\D/g, ''));
+                            setEditIdBansos('');
+                          }}
+                          placeholder="Masukkan 16 digit NIK terlapor"
+                          className="mt-1 h-10 w-full rounded-xl border border-slate-300 bg-white px-3 font-mono text-xs font-semibold text-slate-800 focus:border-emerald-600 focus:outline-none"
+                        />
+                      </label>
+                    )}
+
+                    {editTindakanBantuan === 'tambah' && (
+                      <label className="block text-xs font-bold text-slate-700">
+                        Periode tahun
+                        <input
+                          type="number"
+                          min="2000"
+                          max="2100"
+                          value={editPeriode}
+                          onChange={(e) => setEditPeriode(e.target.value)}
+                          className="mt-1 h-10 w-full rounded-xl border border-slate-300 bg-white px-3 text-xs font-semibold text-slate-800 focus:border-emerald-600 focus:outline-none"
+                        />
+                      </label>
+                    )}
+
+                    {(editTindakanBantuan === 'ubah' || editTindakanBantuan === 'arsipkan') && (
+                      <>
+                        <label className="block text-xs font-bold text-slate-700">
+                          Data bantuan aktif
+                          <select
+                            value={editIdBansos}
+                            onChange={(e) => {
+                              setEditIdBansos(e.target.value);
+                              const record = targetAidRecords.find((item) => String(item.id_bansos) === e.target.value);
+                              if (record && editTindakanBantuan === 'ubah') {
+                                setEditJenisBansos(record.jenis_bansos);
+                                setEditPeriode(record.periode_tahun);
+                              }
+                            }}
+                            disabled={loadingBansosRecords || !editNikPenerima}
+                            className="mt-1 h-10 w-full rounded-xl border border-slate-300 bg-white px-3 text-xs font-semibold text-slate-800 focus:border-emerald-600 focus:outline-none disabled:opacity-60"
+                          >
+                            <option value="">
+                              {loadingBansosRecords
+                                ? 'Memuat data bantuan...'
+                                : targetAidRecords.length
+                                  ? 'Pilih data bantuan'
+                                  : 'Tidak ada bantuan aktif untuk NIK ini'}
+                            </option>
+                            {targetAidRecords.map((record) => (
+                              <option key={record.id_bansos} value={record.id_bansos}>
+                                {record.jenis_bansos} · {record.periode_tahun}
+                              </option>
+                            ))}
+                          </select>
+                        </label>
+                        {bansosRecordsError && (
+                          <p role="alert" className="text-[11px] text-rose-700">{bansosRecordsError}</p>
+                        )}
+                      </>
+                    )}
+
+                    {editTindakanBantuan === 'ubah' && editIdBansos && (
+                      <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                        <label className="block text-xs font-bold text-slate-700">
+                          Program bantuan
+                          <select
+                            value={editJenisBansos}
+                            onChange={(e) => setEditJenisBansos(e.target.value)}
+                            className="mt-1 h-10 w-full rounded-xl border border-slate-300 bg-white px-3 text-xs font-semibold text-slate-800 focus:border-emerald-600 focus:outline-none"
+                          >
+                            {activeProgramOptions.map((program) => (
+                              <option key={program.id} value={program.id}>{program.name}</option>
+                            ))}
+                            {editJenisBansos && !activeProgramOptions.some((program) => program.id === editJenisBansos) && (
+                              <option value={editJenisBansos}>{editJenisBansos} (program lama)</option>
+                            )}
+                          </select>
+                        </label>
+                        <label className="block text-xs font-bold text-slate-700">
+                          Periode tahun
+                          <input
+                            type="number"
+                            min="2000"
+                            max="2100"
+                            value={editPeriode}
+                            onChange={(e) => setEditPeriode(e.target.value)}
+                            className="mt-1 h-10 w-full rounded-xl border border-slate-300 bg-white px-3 text-xs font-semibold text-slate-800 focus:border-emerald-600 focus:outline-none"
+                          />
+                        </label>
+                      </div>
+                    )}
+
+                    {!editTindakanBantuan && (
+                      <p className="text-[11px] text-emerald-900">
+                        Tindakan opsional: laporan bisa diselesaikan tanpa mengubah data bantuan.
+                      </p>
+                    )}
+                    {editTindakanBantuan === 'arsipkan' && (
+                      <p className="text-[11px] font-medium text-amber-900">
+                        Pengarsipan menonaktifkan bantuan tanpa menghapus riwayatnya.
+                      </p>
+                    )}
                   </div>
                 )}
               </div>
@@ -1586,7 +1796,11 @@ export default function AdminPengaduan() {
                   <label className="block text-xs font-bold text-slate-700 mb-1">Kategori Aduan</label>
                   <select
                     value={formData.kategori_aduan}
-                    onChange={(e) => setFormData({ ...formData, kategori_aduan: e.target.value })}
+                    onChange={(e) => setFormData({
+                      ...formData,
+                      kategori_aduan: e.target.value,
+                      nik_terlapor: e.target.value === SELF_APPEAL_CATEGORY ? '' : formData.nik_terlapor,
+                    })}
                     className="h-10 w-full rounded-xl border border-slate-300 bg-white px-3 text-xs font-semibold text-slate-800 focus:border-emerald-600 focus:outline-none"
                   >
                     {KATEGORI_OPTIONS.map((opt) => <option key={opt} value={opt}>{opt}</option>)}
@@ -1599,20 +1813,24 @@ export default function AdminPengaduan() {
                     onChange={(e) => setFormData({ ...formData, program_terkait: e.target.value })}
                     className="h-10 w-full rounded-xl border border-slate-300 bg-white px-3 text-xs font-semibold text-slate-800 focus:border-emerald-600 focus:outline-none"
                   >
-                    {PROGRAM_OPTIONS.map((opt) => <option key={opt} value={opt}>{opt}</option>)}
+                    {activeProgramOptions.map((opt) => <option key={opt.id} value={opt.id}>{opt.name}</option>)}
+                    <option value={DESIL_DISPUTE_PROGRAM}>{DESIL_DISPUTE_PROGRAM}</option>
+                    {formData.program_terkait && !activeProgramOptions.some((opt) => opt.id === formData.program_terkait) && formData.program_terkait !== DESIL_DISPUTE_PROGRAM && (
+                      <option value={formData.program_terkait}>{formData.program_terkait} (program lama)</option>
+                    )}
                   </select>
                 </div>
-                <div>
-                  <label className="block text-xs font-bold text-slate-700 mb-1">NIK Terlapor (opsional)</label>
+                {formData.kategori_aduan !== SELF_APPEAL_CATEGORY && <div>
+                  <label className="block text-xs font-bold text-slate-700 mb-1">NIK Warga Terkait (opsional)</label>
                   <input
                     type="tel"
                     maxLength={16}
                     value={formData.nik_terlapor}
                     onChange={(e) => setFormData({ ...formData, nik_terlapor: e.target.value.replace(/\D/g, '') })}
-                    placeholder="16 digit NIK"
+                    placeholder="Isi jika diketahui; kosongkan jika tidak"
                     className="h-10 w-full rounded-xl border border-slate-300 bg-white px-3 font-mono text-xs font-semibold text-slate-800 focus:border-emerald-600 focus:outline-none"
                   />
-                </div>
+                </div>}
                 <div>
                   <label className="block text-xs font-bold text-slate-700 mb-1">Status Laporan</label>
                   <select
@@ -1790,7 +2008,7 @@ function GeminiAssessmentCard({ assessment }) {
       <div className="mt-4 grid grid-cols-1 gap-3 sm:grid-cols-[minmax(0,1fr)_10rem]">
         <div>
           <div className="mb-1.5 flex items-center justify-between">
-            <span className="text-[11px] font-bold text-slate-600">Tingkat keyakinan model</span>
+            <span className="text-[11px] font-bold text-slate-600">Tingkat keyakinan AI</span>
             <span className="text-xs font-black text-slate-900">{confidence}%</span>
           </div>
           <div className="h-2 overflow-hidden rounded-full bg-white/80">
@@ -1801,29 +2019,29 @@ function GeminiAssessmentCard({ assessment }) {
           </div>
         </div>
         <div className="rounded-lg border border-white/80 bg-white/70 px-3 py-2">
-          <span className="block text-[10px] font-bold uppercase tracking-wider text-slate-400">Review</span>
+          <span className="block text-[10px] font-bold uppercase tracking-wider text-slate-400">Tinjauan petugas</span>
           <span className="mt-1 flex items-center gap-1 text-[11px] font-bold text-rose-700">
             <span className="material-symbols-outlined text-[14px]">fact_check</span>
-            Wajib manual
+            Perlu diperiksa
           </span>
         </div>
       </div>
 
       <div className="mt-4 rounded-lg border border-white/80 bg-white/70 p-3">
-        <span className="text-[11px] font-bold text-slate-700">Ringkasan visual</span>
+        <span className="text-[11px] font-bold text-slate-700">Ringkasan kondisi rumah</span>
         <p className="mt-1 text-xs leading-relaxed text-slate-600">{assessment.explanation}</p>
       </div>
 
       <div className="mt-3 grid grid-cols-1 gap-3 sm:grid-cols-2">
         <AssessmentList
-          title="Indikator yang terlihat"
+          title="Kondisi yang terlihat"
           items={assessment.visible_indicators}
           emptyLabel="Tidak ada indikator visual yang cukup jelas."
           icon="visibility"
           iconClass="text-emerald-600"
         />
         <AssessmentList
-          title="Keterbatasan analisis"
+          title="Bagian yang tidak dapat dinilai"
           items={assessment.limitations}
           emptyLabel="Tidak ada keterbatasan tambahan."
           icon="info"

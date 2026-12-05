@@ -4,20 +4,19 @@ import Header from '../../components/Header';
 import Footer from '../../components/Footer';
 import WargaSidebar from '../../components/WargaSidebar';
 import WargaMain from '../../components/WargaMain';
-import { pengaduanService, wilayahService } from '../../services/api';
+import { pengaduanService } from '../../services/api';
 import { authService } from '../../services/auth';
-
-const FALLBACK_RW_OPTIONS = ['001', '002', '003'];
-const FALLBACK_RT_OPTIONS = ['001', '002', '003', '004', '005'];
+import { usePublicSiteSettings } from '../../components/PublicSiteSettingsContext';
 
 export default function Pengaduan() {
   const navigate = useNavigate();
   const location = useLocation();
   const currentUser = authService.getCurrentUser();
+  const { wilayah = [], wilayahError, programs = [] } = usePublicSiteSettings();
+  const activePrograms = programs.filter((item) => item.is_active !== false);
 
   const [jenisAduan, setJenisAduan] = useState(location.state?.kategoriAduan || 'Warga Mampu Terima Bansos');
   const [program, setProgram] = useState(location.state?.program || 'PKH');
-  const [wilayah, setWilayah] = useState([]);
   const [domisiliRw, setDomisiliRw] = useState(currentUser?.rw || '');
   const [domisiliRt, setDomisiliRt] = useState(currentUser?.rt || '');
   const [nikTerlapor, setNikTerlapor] = useState(location.state?.nikTerlapor || '');
@@ -70,13 +69,6 @@ export default function Pengaduan() {
         setErrorMsg(error.message || 'Sesi warga tidak dapat diverifikasi. Silakan coba lagi.');
       });
 
-    wilayahService.getWilayah()
-      .then((data) => {
-        if (active && Array.isArray(data)) setWilayah(data);
-      })
-      .catch(() => {
-        if (active) setWilayah([]);
-      });
     return () => {
       active = false;
     };
@@ -84,12 +76,12 @@ export default function Pengaduan() {
 
   const rwOptions = useMemo(() => {
     const options = [...new Set(wilayah.map((item) => item.rw).filter(Boolean))].sort();
-    return options.length ? options : FALLBACK_RW_OPTIONS;
+    return options;
   }, [wilayah]);
   const rtOptions = useMemo(
     () => {
       const options = [...new Set(wilayah.filter((item) => item.rw === domisiliRw).map((item) => item.rt).filter(Boolean))].sort();
-      return options.length ? options : FALLBACK_RT_OPTIONS;
+      return options;
     },
     [wilayah, domisiliRw],
   );
@@ -100,6 +92,24 @@ export default function Pengaduan() {
     }
   }, [domisiliRw, domisiliRt, rtOptions]);
 
+  useEffect(() => {
+    if (!wilayah.length) return;
+    const normalizeArea = (value) => String(value || '').replace(/\D/g, '').padStart(3, '0');
+    const matchingRw = wilayah.find((item) => normalizeArea(item.rw) === normalizeArea(domisiliRw))?.rw;
+    if (matchingRw && matchingRw !== domisiliRw) setDomisiliRw(matchingRw);
+    const matchingRt = rtOptions.find((value) => normalizeArea(value) === normalizeArea(domisiliRt));
+    if (matchingRt && matchingRt !== domisiliRt) setDomisiliRt(matchingRt);
+  }, [wilayah, domisiliRw, domisiliRt, rtOptions]);
+
+  useEffect(() => {
+    if (jenisAduan === 'Sanggah Data Mandiri' && nikTerlapor) setNikTerlapor('');
+  }, [jenisAduan, nikTerlapor]);
+
+  useEffect(() => {
+    if (program === 'Desil Tidak Sesuai' || !activePrograms.length) return;
+    if (!activePrograms.some((item) => item.id === program)) setProgram(activePrograms[0].id);
+  }, [activePrograms, program]);
+
   const handleSubmit = async (event) => {
     event.preventDefault();
     if (!jenisAduan || !program) {
@@ -108,6 +118,10 @@ export default function Pengaduan() {
     }
     if (!domisiliRw || !domisiliRt) {
       setErrorMsg('Pilih RW dan RT domisili Anda.');
+      return;
+    }
+    if (!wilayah.some((item) => item.rw === domisiliRw && item.rt === domisiliRt)) {
+      setErrorMsg('Kombinasi RW/RT tersebut tidak aktif di pengaturan wilayah desa. Pilih wilayah yang tersedia.');
       return;
     }
     if (nikTerlapor && !/^\d{16}$/.test(nikTerlapor)) {
@@ -124,7 +138,7 @@ export default function Pengaduan() {
     try {
       const buktiFotoUrl = buktiFoto ? await pengaduanService.uploadBukti(buktiFoto) : null;
       const payload = {
-        nik_terlapor: nikTerlapor || null,
+        nik_terlapor: jenisAduan === 'Sanggah Data Mandiri' ? null : (nikTerlapor || null),
         kategori_aduan: jenisAduan,
         program_terkait: program,
         deskripsi_kejadian: description.trim(),
@@ -283,10 +297,7 @@ export default function Pengaduan() {
                     className="w-full h-12 pl-4 pr-10 bg-white border border-slate-200 rounded-xl text-[#0F172A] text-[15px] focus:border-[#166534] focus:outline-none appearance-none cursor-pointer" 
                     required
                   >
-                    <option value="PKH">Program Keluarga Harapan (PKH)</option>
-                    <option value="BPNT">Bantuan Pangan Non-Tunai (BPNT / Sembako)</option>
-                    <option value="BLT Desa">BLT Dana Desa (Ngrowo)</option>
-                    <option value="Bansos Beras CPP">Cadangan Pangan Beras CPP 10 Kg</option>
+                    {activePrograms.map((item) => <option key={item.id} value={item.id}>{item.full_name || item.name} ({item.name})</option>)}
                     <option value="Desil Tidak Sesuai">Desil Tidak Sesuai</option>
                   </select>
                   <span className="material-symbols-outlined absolute right-3 top-1/2 -translate-y-1/2 text-slate-400 pointer-events-none">expand_more</span>
@@ -318,7 +329,8 @@ export default function Pengaduan() {
                         setDomisiliRt('');
                       }}
                       required
-                      className="gov-input appearance-none pr-10"
+                      disabled={!wilayah.length}
+                      className="gov-input appearance-none pr-10 disabled:cursor-not-allowed disabled:opacity-60"
                     >
                       <option value="">Pilih RW</option>
                       {rwOptions.map((rw) => <option key={rw} value={rw}>RW {rw}</option>)}
@@ -326,6 +338,8 @@ export default function Pengaduan() {
                     <span className="material-symbols-outlined pointer-events-none absolute right-3 top-1/2 -translate-y-1/2 text-slate-500">expand_more</span>
                   </div>
                 </div>
+                {wilayahError && <p role="alert" className="rounded-lg border border-rose-200 bg-rose-50 p-3 text-xs text-rose-800">Daftar wilayah gagal dimuat: {wilayahError}</p>}
+                {!wilayahError && !wilayah.length && <p role="status" className="rounded-lg border border-amber-200 bg-amber-50 p-3 text-xs text-amber-900">Belum ada wilayah aktif yang diatur admin. Pengaduan belum dapat dikirim sampai wilayah diaktifkan.</p>}
 
                 <div className="space-y-1.5">
                   <label className="text-[14px] font-semibold text-[#0F172A]" htmlFor="domisili_rt">
@@ -349,10 +363,10 @@ export default function Pengaduan() {
               </section>
 
               {/* NIK TERLAPOR */}
-              <section className="gov-card p-5 space-y-2">
+              {jenisAduan !== 'Sanggah Data Mandiri' && <section className="gov-card p-5 space-y-2">
                 <div className="flex items-center justify-between">
                   <label className="text-[15px] font-bold text-[#0F172A]" htmlFor="nik">
-                    NIK Terlapor <span className="text-slate-400 font-normal text-[13px]">(Opsional)</span>
+                    NIK warga yang dilaporkan <span className="text-slate-400 font-normal text-[13px]">(Opsional)</span>
                   </label>
                   <span className="text-[12px] text-slate-400 font-mono">{nikTerlapor.length}/16 Digit</span>
                 </div>
@@ -365,9 +379,10 @@ export default function Pengaduan() {
                   value={nikTerlapor} 
                   onChange={(e) => setNikTerlapor(e.target.value.replace(/\D/g, '').slice(0, 16))}
                   className="w-full h-12 px-4 bg-white border border-slate-200 rounded-xl text-[#0F172A] text-[15px] focus:border-[#166534] focus:outline-none font-mono" 
-                  placeholder="Masukkan 16 digit NIK warga yang disanggah..." 
+                  placeholder="Isi jika mengetahui NIK warga terkait..."
                 />
-              </section>
+                <p className="text-xs text-slate-500">Kosongkan jika tidak mengetahui NIK. Untuk sanggahan data sendiri, petugas merujuk akun pelapor.</p>
+              </section>}
 
               {/* DESKRIPSI KEJADIAN */}
               <section className="gov-card p-5 space-y-2">

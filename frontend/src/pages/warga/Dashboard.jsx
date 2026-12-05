@@ -24,6 +24,7 @@ export default function Dashboard() {
   const [dashboardError, setDashboardError] = useState('');
   const [now, setNow] = useState(() => new Date());
   const [showWelcome, setShowWelcome] = useState(false);
+  const [showAllUserReports, setShowAllUserReports] = useState(false);
   const contactDigits = (settings.public_contact || '').replace(/\D/g, '');
   const whatsappNumber = contactDigits.startsWith('0')
     ? `62${contactDigits.slice(1)}`
@@ -104,6 +105,12 @@ export default function Dashboard() {
 
   const hasUserReports = userReports.length > 0;
   const activeReportCount = userReports.filter((report) => report.status_laporan !== 'selesai' && report.status_laporan !== 'ditolak').length;
+  const sortedUserReports = [...userReports].sort((a, b) => {
+    const dateA = Date.parse(a.created_at || '') || 0;
+    const dateB = Date.parse(b.created_at || '') || 0;
+    return dateB - dateA || Number(b.id_laporan || 0) - Number(a.id_laporan || 0);
+  });
+  const visibleUserReports = showAllUserReports ? sortedUserReports : sortedUserReports.slice(0, 3);
   return (
     <div className="flex min-h-screen flex-col bg-[#F8FAFC] text-slate-900">
       <WargaSidebar />
@@ -273,14 +280,22 @@ export default function Dashboard() {
                   <div className="gov-section-title">
                     <span className="material-symbols-outlined text-[20px] text-primary">assignment</span>
                     <h2>Pengaduan Terakhir</h2>
-                    <span className="ml-auto rounded-full bg-slate-100 px-2.5 py-0.5 text-xs font-semibold text-slate-600">{reportsLoaded ? `${userReports.length} laporan` : 'Data tidak tersedia'}</span>
+                    <div className="ml-auto flex items-center gap-2">
+                      <span className="rounded-full bg-slate-100 px-2.5 py-0.5 text-xs font-semibold text-slate-600">{reportsLoaded ? `${userReports.length} laporan` : 'Data tidak tersedia'}</span>
+                      {reportsLoaded && userReports.length > 3 && (
+                        <button type="button" onClick={() => setShowAllUserReports((shown) => !shown)} className="inline-flex items-center gap-1 text-xs font-bold text-primary hover:text-primary-dark">
+                          {showAllUserReports ? 'Tampilkan terbaru' : 'Lihat semua'}
+                          <span className="material-symbols-outlined text-[16px]">{showAllUserReports ? 'expand_less' : 'expand_more'}</span>
+                        </button>
+                      )}
+                    </div>
                   </div>
                   <div className="p-4 sm:p-5">
                     {!reportsLoaded ? (
                       <div role="status" className="rounded-lg border border-amber-200 bg-amber-50 p-4 text-sm text-amber-900">Riwayat pengaduan belum dapat dimuat.</div>
                     ) : hasUserReports ? (
                       <div className="space-y-2.5">
-                        {userReports.slice(0, 3).map((report) => (
+                        {visibleUserReports.map((report) => (
                           <div key={report.id_laporan} className="flex items-center justify-between gap-3 rounded-lg border border-slate-200 bg-white p-3">
                             <div className="min-w-0">
                               <div className="flex flex-wrap items-center gap-2">
@@ -293,6 +308,10 @@ export default function Dashboard() {
                                   {report.status_laporan.toUpperCase()}
                                 </span>
                               </div>
+                              <p className="mt-1 text-[11px] font-medium text-slate-500">
+                                {report.kategori_aduan || 'Pengaduan'}{report.program_terkait ? ` · ${report.program_terkait}` : ''}
+                                {report.created_at ? ` · ${new Date(report.created_at).toLocaleDateString('id-ID', { day: 'numeric', month: 'short', year: 'numeric' })}` : ''}
+                              </p>
                               <p className="mt-1 line-clamp-1 text-sm text-slate-600">{report.deskripsi_kejadian}</p>
                             </div>
                             <Link to={`/detail-laporan?tiket=${report.nomor_tiket}`} className="flex shrink-0 items-center text-xs font-bold text-primary hover:text-primary-dark">
