@@ -20,3 +20,20 @@ class StaffPortalPinUpdate(BaseModel):
     @classmethod
     def strip_pin(cls, value):
         return value.strip() if isinstance(value, str) else value
+
+
+class BansosProgram(BaseModel):
+    id: str = Field(min_length=2, max_length=80)
+    name: str = Field(min_length=2, max_length=80)
+    full_name: str = Field(min_length=2, max_length=120)
+    icon: str = Field(default="volunteer_activism", max_length=40)
+    is_active: bool = True
+
+    @field_validator("id", "name", "full_name", "icon", mode="before")
+    @classmethod
+    def strip_program_text(cls, value):
+        return value.strip() if isinstance(value, str) else value
+
+
+class BansosProgramsUpdate(BaseModel):
+    programs: list[BansosProgram] = Field(min_length=1, max_length=100)

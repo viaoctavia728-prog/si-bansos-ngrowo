@@ -62,19 +62,22 @@ Aturan format:
 - confidence harus berupa angka antara 0.0 dan 1.0.
 - visible_indicators dan limitations harus berupa array string.
 - Setiap indikator dan keterbatasan maksimal 60 karakter.
+- Gunakan ejaan Bahasa Indonesia yang baku, kalimat alami, dan tanda baca yang tepat.
+- Hindari kata berulang, frasa terpotong, kapitalisasi yang tidak perlu, dan istilah yang tidak jelas.
+- Setiap indikator harus berupa frasa singkat yang spesifik pada bagian rumah yang terlihat.
 - explanation harus faktual, netral, singkat, dan tidak menghakimi.
 - manual_review_required wajib selalu true.
 - Gunakan Bahasa Indonesia.
 
 CONTOH
 Foto rumah dengan dinding bambu rapuh, lantai tanah, dan atap berkarat:
-{"condition_level":"kurang","confidence":0.88,"visible_indicators":["Dinding bambu tampak rapuh","Lantai tanah belum diplester","Atap seng terlihat berkarat"],"explanation":"Bangunan tampak kurang layak berdasarkan kondisi dinding, lantai, dan atap yang terlihat.","limitations":["Interior rumah tidak terlihat"],"manual_review_required":true}
+{"condition_level":"kurang","confidence":0.88,"visible_indicators":["Dinding bambu tampak rapuh","Lantai masih berupa tanah","Atap seng tampak berkarat"],"explanation":"Beberapa bagian rumah yang terlihat menunjukkan kerusakan atau material sederhana.","limitations":["Bagian dalam rumah tidak terlihat"],"manual_review_required":true}
 
 Foto rumah dengan dinding bata, genteng bergeser, dan kusen kusam:
-{"condition_level":"sedang","confidence":0.78,"visible_indicators":["Dinding bata sebagian diplester","Beberapa genteng tampak bergeser","Kusen kayu terlihat kusam"],"explanation":"Rumah tampak cukup layak, tetapi terdapat beberapa kerusakan ringan yang terlihat.","limitations":["Fondasi dan bagian belakang tidak terlihat"],"manual_review_required":true}
+{"condition_level":"sedang","confidence":0.78,"visible_indicators":["Dinding bata sebagian sudah diplester","Beberapa genteng tampak bergeser","Kusen kayu tampak kusam"],"explanation":"Terlihat beberapa kekurangan ringan pada bagian rumah yang dapat diamati.","limitations":["Fondasi dan sisi belakang tidak terlihat"],"manual_review_required":true}
 
 Foto rumah dengan kondisi fisik yang tidak jelas:
-{"condition_level":"tidak_dapat_dinilai","confidence":0.15,"visible_indicators":[],"explanation":"Foto tidak menampilkan rumah dengan jelas sehingga kondisi fisiknya tidak dapat dinilai.","limitations":["Foto terlalu gelap atau buram"],"manual_review_required":true}"""
+{"condition_level":"tidak_dapat_dinilai","confidence":0.15,"visible_indicators":[],"explanation":"Kondisi rumah tidak dapat dinilai karena foto kurang jelas.","limitations":["Foto terlalu gelap atau buram"],"manual_review_required":true}"""
 
 
 def _clean_json_text(text: str | None) -> str | None:

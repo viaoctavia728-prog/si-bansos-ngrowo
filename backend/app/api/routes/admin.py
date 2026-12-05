@@ -684,7 +684,7 @@ def get_semua_pengaduan(
     responses = []
     for report in reports:
         target_nik = report.nik_terlapor
-        if not target_nik and report.pelapor:
+        if report.kategori_aduan == "Sanggah Data Mandiri" and report.pelapor:
             target_nik = report.pelapor.nik
         resident = (
             db.query(EligibleResident)
@@ -971,30 +971,32 @@ def _get_pengaduan_target_nik(
     pengaduan: PengaduanBansos,
     data_update: PengaduanAdminUpdate,
 ) -> str | None:
-    if data_update.nik_penerima:
-        return data_update.nik_penerima
-    if pengaduan.nik_terlapor:
-        return pengaduan.nik_terlapor
-    pelapor = db.query(User).filter(User.id_user == pengaduan.id_user).first()
-    return pelapor.nik if pelapor else None
+    if pengaduan.kategori_aduan == "Sanggah Data Mandiri":
+        pelapor = db.query(User).filter(User.id_user == pengaduan.id_user).first()
+        return pelapor.nik if pelapor else None
+    return data_update.nik_penerima or pengaduan.nik_terlapor
 
 
 def _apply_bantuan_from_pengaduan(db: Session, pengaduan: PengaduanBansos, data_update: PengaduanAdminUpdate):
-    """Tetapkan warga sebagai penerima bantuan + desil saat laporan disetujui."""
-    if data_update.desil is None:
-        return None
-
-    pelapor = db.query(User).filter(User.id_user == pengaduan.id_user).first()
-    target_nik = data_update.nik_penerima or pengaduan.nik_terlapor or (pelapor.nik if pelapor else None)
+    """Tambah atau perbarui bantuan untuk warga yang dipilih petugas."""
+    target_nik = _get_pengaduan_target_nik(db, pengaduan, data_update)
     if not target_nik:
-        return None
+        raise HTTPException(status_code=422, detail="Pilih NIK warga yang akan menerima bantuan.")
 
+    if pengaduan.kategori_aduan != "Sanggah Data Mandiri":
+        pengaduan.nik_terlapor = target_nik
     target_user = db.query(User).filter(User.nik == target_nik).first()
-    nama = target_user.nama_lengkap if target_user else (pelapor.nama_lengkap if pelapor else "Warga Ngrowo")
-    no_kk = target_user.no_kk if target_user else (pelapor.no_kk if pelapor else None)
-    rt = (target_user.rt if target_user else None) or (pelapor.rt if pelapor else None) or "-"
-    rw = (target_user.rw if target_user else None) or (pelapor.rw if pelapor else None) or "-"
-    jenis = data_update.jenis_bansos or pengaduan.program_terkait or "Bantuan Sosial"
+    eligible_resident = db.query(EligibleResident).filter(EligibleResident.nik == target_nik).first()
+    if not target_user and not eligible_resident:
+        raise HTTPException(status_code=404, detail="NIK warga tidak ditemukan di data warga.")
+
+    nama = eligible_resident.nama_lengkap if eligible_resident else target_user.nama_lengkap
+    no_kk = target_user.no_kk if target_user else None
+    rt = ((target_user.rt if target_user else None) or (eligible_resident.rt if eligible_resident else None) or "-")
+    rw = ((target_user.rw if target_user else None) or (eligible_resident.rw if eligible_resident else None) or "-")
+    jenis = data_update.jenis_bansos or pengaduan.program_terkait
+    if (jenis or "").strip().casefold() == "desil tidak sesuai":
+        raise HTTPException(status_code=422, detail="Pilih program bantuan, bukan kategori ketidaksesuaian Desil.")
     periode = data_update.periode_tahun or datetime.now().year
 
     existing = (
@@ -1007,8 +1009,10 @@ def _apply_bantuan_from_pengaduan(db: Session, pengaduan: PengaduanBansos, data_
         .first()
     )
     if existing:
+        existing.is_active = True
         existing.status_penerima = "aktif"
-        existing.desil = data_update.desil
+        existing.nama_penerima = nama
+        existing.no_kk = no_kk
         existing.rt = rt
         existing.rw = rw
     else:
@@ -1022,17 +1026,85 @@ def _apply_bantuan_from_pengaduan(db: Session, pengaduan: PengaduanBansos, data_
                 status_penerima="aktif",
                 rt=rt,
                 rw=rw,
-                desil=data_update.desil,
+                desil=eligible_resident.desil if eligible_resident else 4,
             )
         )
-    _update_desil_for_nik(db, target_nik, data_update.desil)
     return {
         "jenis_bansos": jenis,
-        "desil": data_update.desil,
+        "desil": eligible_resident.desil if eligible_resident else 4,
         "periode_tahun": periode,
         "nik": target_nik,
         "id_user": target_user.id_user if target_user and target_user.is_active else None,
     }
+
+
+def _update_bantuan_from_pengaduan(
+    db: Session,
+    pengaduan: PengaduanBansos,
+    data_update: PengaduanAdminUpdate,
+    current_admin: dict,
+) -> None:
+    target_nik = _get_pengaduan_target_nik(db, pengaduan, data_update)
+    if not target_nik or not data_update.id_bansos:
+        raise HTTPException(status_code=422, detail="Pilih warga dan data bantuan yang akan diubah.")
+
+    bantuan = db.query(DataBansos).filter(
+        DataBansos.id_bansos == data_update.id_bansos,
+        DataBansos.nik_penerima == target_nik,
+        DataBansos.is_active.is_(True),
+    ).first()
+    if not bantuan:
+        raise HTTPException(status_code=404, detail="Data bantuan aktif untuk warga tersebut tidak ditemukan.")
+
+    jenis = data_update.jenis_bansos or bantuan.jenis_bansos
+    if (jenis or "").strip().casefold() == "desil tidak sesuai":
+        raise HTTPException(status_code=422, detail="Pilih program bantuan yang valid.")
+    periode = data_update.periode_tahun or bantuan.periode_tahun
+    duplicate = db.query(DataBansos).filter(
+        DataBansos.nik_penerima == target_nik,
+        DataBansos.jenis_bansos == jenis,
+        DataBansos.periode_tahun == periode,
+        DataBansos.is_active.is_(True),
+        DataBansos.id_bansos != bantuan.id_bansos,
+    ).first()
+    if duplicate:
+        raise HTTPException(status_code=409, detail="Warga sudah memiliki bantuan tersebut pada periode yang dipilih.")
+
+    bantuan.jenis_bansos = jenis
+    bantuan.periode_tahun = periode
+    db.add(
+        AuditLog(
+            id_user=current_admin.get("id_user"),
+            aktivitas=f"Admin mengubah bantuan {jenis} untuk {target_nik} melalui pengaduan {pengaduan.nomor_tiket}",
+        )
+    )
+
+
+def _archive_bantuan_from_pengaduan(
+    db: Session,
+    pengaduan: PengaduanBansos,
+    data_update: PengaduanAdminUpdate,
+    current_admin: dict,
+) -> None:
+    target_nik = _get_pengaduan_target_nik(db, pengaduan, data_update)
+    if not target_nik or not data_update.id_bansos:
+        raise HTTPException(status_code=422, detail="Pilih warga dan data bantuan yang akan diarsipkan.")
+
+    bantuan = db.query(DataBansos).filter(
+        DataBansos.id_bansos == data_update.id_bansos,
+        DataBansos.nik_penerima == target_nik,
+        DataBansos.is_active.is_(True),
+    ).first()
+    if not bantuan:
+        raise HTTPException(status_code=404, detail="Data bantuan aktif untuk warga tersebut tidak ditemukan.")
+
+    bantuan.is_active = False
+    db.add(
+        AuditLog(
+            id_user=current_admin.get("id_user"),
+            aktivitas=f"Admin mengarsipkan bantuan {bantuan.jenis_bansos} untuk {target_nik} melalui pengaduan {pengaduan.nomor_tiket}",
+        )
+    )
 
 
 @router.post("/pengaduan", response_model=PengaduanResponse, status_code=201)
@@ -1103,18 +1175,41 @@ def update_status_pengaduan(
 
     bantuan_info = None
     if data_update.desil is not None:
+        if pengaduan.status_laporan != "selesai":
+            raise HTTPException(status_code=422, detail="Desil hanya dapat diperbarui setelah laporan selesai diverifikasi.")
+        if pengaduan.program_terkait != "Desil Tidak Sesuai":
+            raise HTTPException(status_code=422, detail="Perubahan Desil hanya tersedia untuk laporan terkait Desil.")
         target_nik = _get_pengaduan_target_nik(db, pengaduan, data_update)
-        if target_nik:
-            _update_desil_for_nik(db, target_nik, data_update.desil)
-            db.add(
-                AuditLog(
-                    id_user=current_admin.get("id_user") if isinstance(current_admin, dict) else 1,
-                    aktivitas=f"Admin memperbarui Desil {target_nik} menjadi {data_update.desil} "
-                    f"melalui pengaduan {pengaduan.nomor_tiket}",
-                )
+        if not target_nik:
+            raise HTTPException(status_code=422, detail="Pilih NIK warga yang dinilai sebelum memperbarui Desil.")
+        if pengaduan.kategori_aduan != "Sanggah Data Mandiri":
+            pengaduan.nik_terlapor = target_nik
+        _update_desil_for_nik(db, target_nik, data_update.desil)
+        db.add(
+            AuditLog(
+                id_user=current_admin.get("id_user") if isinstance(current_admin, dict) else 1,
+                aktivitas=f"Admin memperbarui Desil {target_nik} menjadi {data_update.desil} "
+                f"melalui pengaduan {pengaduan.nomor_tiket}",
             )
-    if pengaduan.status_laporan == "selesai":
-        bantuan_info = _apply_bantuan_from_pengaduan(db, pengaduan, data_update)
+        )
+    if data_update.tindakan_bantuan:
+        if pengaduan.status_laporan != "selesai":
+            raise HTTPException(status_code=422, detail="Selesaikan verifikasi laporan sebelum mengubah data bantuan.")
+        if pengaduan.program_terkait == "Desil Tidak Sesuai":
+            raise HTTPException(status_code=422, detail="Gunakan tindak lanjut Desil untuk laporan terkait Desil.")
+
+        target_nik = _get_pengaduan_target_nik(db, pengaduan, data_update)
+        if not target_nik:
+            raise HTTPException(status_code=422, detail="Pilih NIK warga yang akan ditindaklanjuti.")
+        if pengaduan.kategori_aduan != "Sanggah Data Mandiri":
+            pengaduan.nik_terlapor = target_nik
+
+        if data_update.tindakan_bantuan == "tambah":
+            bantuan_info = _apply_bantuan_from_pengaduan(db, pengaduan, data_update)
+        elif data_update.tindakan_bantuan == "ubah":
+            _update_bantuan_from_pengaduan(db, pengaduan, data_update, current_admin)
+        elif data_update.tindakan_bantuan == "arsipkan":
+            _archive_bantuan_from_pengaduan(db, pengaduan, data_update, current_admin)
 
     db.add(
         AuditLog(

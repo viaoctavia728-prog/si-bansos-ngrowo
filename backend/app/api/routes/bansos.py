@@ -21,6 +21,11 @@ from app.schemas.bansos import (
 
 router = APIRouter()
 public_router = APIRouter()
+COMPLAINT_ONLY_PROGRAMS = {"desil tidak sesuai"}
+
+
+def is_complaint_only_program(value: str | None) -> bool:
+    return (value or "").strip().casefold() in COMPLAINT_ONLY_PROGRAMS
 
 
 def mask_identity_number(value: Optional[str]) -> Optional[str]:
@@ -113,6 +118,11 @@ def tambah_penerima_bansos(
     db: Session = Depends(get_db),
     _current_admin=Depends(get_current_admin),
 ):
+    if is_complaint_only_program(data.jenis_bansos):
+        raise HTTPException(
+            status_code=422,
+            detail="Kategori pengaduan tidak dapat dicatat sebagai program bantuan.",
+        )
     user = db.query(User).filter(User.nik == data.nik_penerima).first()
     eligible_resident = db.query(EligibleResident).filter(
         EligibleResident.nik == data.nik_penerima,
@@ -184,6 +194,29 @@ def update_penerima_bansos(
             raise HTTPException(status_code=409, detail="Data warga eligible harus aktif sebelum penerima dipulihkan.")
     if changes.get("is_active") is None:
         changes.pop("is_active")
+
+    target_jenis = changes.get("jenis_bansos", penerima.jenis_bansos)
+    target_tahun = changes.get("periode_tahun", penerima.periode_tahun)
+    will_be_active = changes.get("is_active", penerima.is_active)
+    if is_complaint_only_program(target_jenis):
+        raise HTTPException(
+            status_code=422,
+            detail="Kategori pengaduan tidak dapat dicatat sebagai program bantuan.",
+        )
+    if will_be_active:
+        duplicate = db.query(DataBansos).filter(
+            DataBansos.nik_penerima == penerima.nik_penerima,
+            DataBansos.jenis_bansos == target_jenis,
+            DataBansos.periode_tahun == target_tahun,
+            DataBansos.is_active.is_(True),
+            DataBansos.id_bansos != penerima.id_bansos,
+        ).first()
+        if duplicate:
+            raise HTTPException(
+                status_code=409,
+                detail="Warga sudah terdaftar pada program dan periode tersebut.",
+            )
+
     for field, value in changes.items():
         setattr(penerima, field, value)
     resident = db.query(EligibleResident).filter(

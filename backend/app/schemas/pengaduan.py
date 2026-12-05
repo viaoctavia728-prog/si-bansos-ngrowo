@@ -61,7 +61,16 @@ class PengaduanAdminUpdate(BaseModel):
   jenis_bansos: Optional[str] = Field(default=None, max_length=50)
   desil: Optional[int] = Field(default=None, ge=1, le=10)
   periode_tahun: Optional[int] = Field(default=None, ge=2000, le=2100)
-  nik_penerima: Optional[str] = Field(default=None, max_length=16)
+  nik_penerima: Optional[str] = Field(default=None, min_length=16, max_length=16, pattern=r"^\d{16}$")
+  tindakan_bantuan: Optional[Literal["tambah", "ubah", "arsipkan"]] = None
+  id_bansos: Optional[int] = Field(default=None, gt=0)
+
+  @field_validator("nik_penerima", mode="before")
+  @classmethod
+  def normalize_nik_penerima(cls, value):
+      if not value or not str(value).strip():
+          return None
+      return str(value).strip()
 
 
 class PengaduanResponse(BaseModel):
